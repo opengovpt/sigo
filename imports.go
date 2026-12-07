@@ -103,6 +103,24 @@ var (
 	traineesBook = []sheet{{"CFORM", []string{"Tipo Linha", "Nome", "Data Nascimento", "Sexo", "Tipo Doc Identificação", "Sub Tipo Doc Identificação", "Número Doc Identificacão", "check Digit Cartão Cidadão", "Data Validade Doc Identificação", "Doc Identificação Emitido Por", "Doc Data Emissão", "BI Militar Vitalício", "Nif", "Niss", "Código País Nacionalidade", "Outro País Nacionalidade", "Código País Origem", "Código Distrito Naturalidade", "Código Concelho Naturalidade", "Outro País Origem", "Outra Naturalidade", "Telefone", "Telefone 2", "email", "Número SIGO Encarregado Educação", "Habilitações Literárias EE", "Morada-Cp4", "Morada-Cp3", "Morada-Endereço", "Morada-Localidade"}}}
 )
 
+// Sheet is a sheet of an import file and its header row.
+type Sheet struct {
+	Name   string
+	Header []string
+}
+
+// Templates returns the sheets of each import file, by the screen whose import box takes it: as SIGO's own
+// templates hold them. sigod check compares them with SIGO's templates every night.
+func Templates() map[string][]Sheet {
+	out := map[string][]Sheet{}
+	for screen, book := range map[string][]sheet{"Módulos": modulesBook, "Cursos": coursesBook, "Ações de Formação": actionsBook, "Formandos e Inscrições": traineesBook} {
+		for _, s := range book {
+			out[screen] = append(out[screen], Sheet{s.name, append([]string(nil), s.header...)})
+		}
+	}
+	return out
+}
+
 // WriteModules writes the import file of the screen Módulos.
 func WriteModules(w io.Writer, rows []ImportModule) error {
 	var c checker

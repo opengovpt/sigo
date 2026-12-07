@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/septagon-oss/sigo"
+	"github.com/septagon-oss/sigo/internal/xlsx"
 	"github.com/septagon-oss/sigo/sigod/internal/fake"
 	"github.com/septagon-oss/sigo/sigod/internal/web"
 )
@@ -101,8 +104,33 @@ func check(ctx context.Context, log *slog.Logger, args []string) error {
 			fmt.Println("  " + d)
 		}
 	}
+	templates := sigo.Templates()
+	var imports []string
+	for s := range templates {
+		imports = append(imports, s)
+	}
+	slices.Sort(imports)
+	for _, screen := range imports {
+		b, err := c.Template(ctx, screen)
+		if err != nil {
+			return fmt.Errorf("%s template: %w", screen, err)
+		}
+		diff, err := templateDiff(templates[screen], b)
+		if err != nil {
+			return fmt.Errorf("%s template: %w", screen, err)
+		}
+		if len(diff) == 0 {
+			fmt.Printf("%s template: as the library writes it\n", screen)
+			continue
+		}
+		changed++
+		fmt.Printf("%s template: %d differences\n", screen, len(diff))
+		for _, d := range diff {
+			fmt.Println("  " + d)
+		}
+	}
 	if changed > 0 {
-		return errors.New(fmt.Sprint(changed, " screens differ from the recorded ones"))
+		return errors.New(fmt.Sprint(changed, " screens or templates differ from what sigod expects"))
 	}
 	return nil
 }
@@ -126,4 +154,34 @@ func tableColumns(s web.Shape, id string) []string {
 		}
 	}
 	return nil
+}
+
+// templateDiff compares the sheets and header rows the library writes with SIGO's template.
+func templateDiff(want []sigo.Sheet, file []byte) ([]string, error) {
+	sheets, err := xlsx.Read(bytes.NewReader(file), int64(len(file)))
+	if err != nil {
+		return nil, err
+	}
+	got := map[string][]string{}
+	for _, s := range sheets {
+		var h []string
+		if len(s.Rows) > 0 {
+			h = s.Rows[0]
+		}
+		for len(h) > 0 && strings.TrimSpace(h[len(h)-1]) == "" {
+			h = h[:len(h)-1]
+		}
+		got[s.Name] = h
+	}
+	var out []string
+	for _, w := range want {
+		h, ok := got[w.Name]
+		switch {
+		case !ok:
+			out = append(out, "- sheet "+w.Name)
+		case !slices.Equal(h, w.Header):
+			out = append(out, fmt.Sprintf("! sheet %s's header is %q, the library writes %q", w.Name, h, w.Header))
+		}
+	}
+	return out, nil
 }

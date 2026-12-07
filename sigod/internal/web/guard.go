@@ -42,7 +42,11 @@ var reads = regexp.MustCompile(`^(?:` +
 	`|(?:form_menu|form1):Pf_menu:LINK(?:570|590|600|910|920)` + // Ações de Formação, Formandos e Inscrições, Gestão de Inscrições, Módulos, Cursos
 	`|form1:(?:ihPesquisar|ihFiltrar)` + // Pesquisar, Filtrar
 	`|form1:table1:_tableActionsBottom:_paginationNextButton` + // a result's next page
+	`|` + template + // an import box's template
 	`)$`)
+
+// template is the link to an import box's template in its XLSX form.
+const template = "form_excel:DownloadTemplateFileXLSX"
 
 // write is the one control sigod clicks to change SIGO: Gravar, in a screen's import box, which sends the
 // import file. The guard lets it through only with the file a person confirmed.

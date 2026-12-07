@@ -251,6 +251,30 @@ func (c *Client) Current() *Page {
 	return c.page
 }
 
+// Template downloads the template of a screen's import box, in its XLSX form, as a person does with the
+// link "formato XLSX".
+func (c *Client) Template(ctx context.Context, screen string) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p, err := c.open(ctx, screen)
+	if err != nil {
+		return nil, err
+	}
+	f, ctl, ok := p.Find(template)
+	if !ok {
+		return nil, fmt.Errorf("SIGO's %s has no XLSX template", screen)
+	}
+	res, err := c.send(ctx, f, ctl, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	if res.page != nil {
+		c.page = res.page
+		return nil, fmt.Errorf("SIGO's %s answered a page, not its template", screen)
+	}
+	return res.file, nil
+}
+
 // SignOut ends SIGO's session, when there is one.
 func (c *Client) SignOut(ctx context.Context) error {
 	c.mu.Lock()

@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/septagon-oss/sigo"
+	"github.com/septagon-oss/sigo/internal/xlsx"
 	"github.com/septagon-oss/sigo/sigod/internal/web"
 )
 
@@ -255,6 +257,15 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case control == "form1:table1:_tableActionsBottom:_paginationNextButton" && ses.rows != nil:
 		ses.page++
 		s.render(w, key, screen, ses.message, ses)
+	case control == "form_excel:DownloadTemplateFileXLSX" && file == nil:
+		var sheets []xlsx.Sheet
+		for _, sh := range sigo.Templates()[screen] {
+			sheets = append(sheets, xlsx.Sheet{Name: sh.Name, Rows: [][]string{sh.Header}})
+		}
+		sheets = append(sheets, xlsx.Sheet{Name: "Listas", Rows: [][]string{{"Listas"}}})
+		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+		w.Header().Set("Content-Disposition", `attachment; filename="Template.xlsx"`)
+		xlsx.Write(w, sheets...)
 	case control == "form_excel:ihUpload" && file != nil:
 		s.imports = append(s.imports, Import{screen, file.name, file.data})
 		ses.message = "Ficheiro importado."
