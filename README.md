@@ -1,89 +1,168 @@
 # sigo
 
-A Go library for the data a training entity records in **SIGO**, the
-Portuguese state system for training actions, trainees and training
-certificates. It has no dependencies beyond the standard library.
+Go toolkit that gives **SIGO** the API it never had. SIGO (*Sistema de Informação e Gestão da Oferta
+Educativa e Formativa*, [sigo.pt](https://www.sigo.pt)) is the Portuguese state system where training
+entities register courses, training actions and trainees, and where the *Certificado de Formação
+Profissional* is issued. Its only interface is a website.
 
-SIGO (*Sistema de Informação e Gestão da Oferta Educativa e Formativa*,
-[sigo.pt](https://www.sigo.pt), contact sigo@agse.pt) is where training
-entities register actions outside the national qualifications catalogue,
-enrol trainees and issue the *Certificado de Formação Profissional*.
-SIGO has **no public API**. Its website is a sign-in page, with a username
-and password or with Chave Móvel Digital. Vendors work around this
-either by exporting a file for an import screen inside SIGO or by
-driving the website with a robot.
+The toolkit has two parts:
 
-## What it does today
+- **The library**, `github.com/septagon-oss/sigo`, holds SIGO's types, checks, code lists and import files.
+  It uses only Go's standard library and never contacts SIGO, so any Go program can import it.
+- **The service, `sigod`**, signs in to SIGO for one entity and offers that entity's work as an HTTP API.
+  The OpenAPI document is generated from the code, so Postman and any client can import it, and the same
+  operations are MCP tools for AIs. Reads answer at once. A change answers with a preview, and runs only
+  when a person confirms it, through SIGO's own Excel import.
 
-The library never contacts SIGO. It gives you:
+This is an independent project, not made or endorsed by SIGO's operator. Each entity uses its own SIGO
+account.
 
-- **The domain as Go types.** `Entity`, `Action` (CNAEF area, dates,
-  regime, `Module`s, `Enrolment`s), `Trainee`, `Result` and
-  `Certificate`.
-- **Validation that reports every problem at once.**
-  `Action.Validate` returns `Problems`, each with a field path such as
-  `Enrolments[0].Trainee.NIF`. It checks:
-  - NIF and NIPC check digits, and the Cartão de Cidadão document-number
-    check digit;
-  - postal codes in the form 0000-000;
-  - full names without initials;
-  - the CNAEF area code (Portaria 256/2005);
-  - that the dates are in order;
-  - that each identity document is still valid on the action's last day.
-  The single checks are exported as well: `ValidNIF`, `ValidCC`,
-  `ValidPostalCode` and `ValidFullName`.
-- **An entry sheet per action.** `EntrySheet` lists, screen by screen and
-  in SIGO's order, what a person types into SIGO to:
-  1. register the action;
-  2. search for, record, enrol and plan each trainee;
-  3. once results exist, certify each trainee.
+**Em português:** ver o [resumo](#resumo-em-português) no fim.
 
-  `WriteCSV` and `WriteText` render the sheet. It refuses an action that
-  does not validate, so that only checked values reach SIGO.
-- **The certificate's fields.** `NewCertificate` fills the fields of the
-  model in the annex to Portaria 474/2010, numbered
-  `nº sequencial/ano` with the entity's acronym. It refuses an enrolment
-  without a pass, because the model certifies completion
-  *com aproveitamento* only.
+## The library
 
 ```go
-sheet, err := sigo.EntrySheet(action)
-if err != nil {
-	for _, p := range err.(sigo.Problems) {
+rows := []sigo.ImportTrainee{{Name: "Ana Exemplo Teste", BirthDate: birthDate, Sex: "F", Document: "C",
+	DocumentNumber: "00000000 0 ZZ0", NIF: "123456780", Nationality: "PT", Origin: "PT"}}
+err := sigo.WriteTrainees(&file, rows)
+var problems sigo.Problems
+if errors.As(err, &problems) {
+	for _, p := range problems {
 		fmt.Println(p.Field, p.Message)
 	}
-	return
 }
-sigo.WriteText(os.Stdout, sheet)
+// Trainees[0].DocumentNumber is not a valid Cartão de Cidadão number
+// Trainees[0].NIF is not a valid NIF
+// Trainees[0].Birthplace required for a person born in Portugal
 ```
 
-## What it does not do
+```
 
-- It does not sign in to SIGO, send data to it, or read data back.
-- It does not draw the certificate. SIGO issues it, and the entity
-  authenticates it with a stamp or white seal and its legal
-  representative's signature (Portaria 474/2010, art. 2.º and 3.º).
-- It does not know SIGO's own code lists, apart from CNAEF. These are
-  the lists for schooling, *condição perante o trabalho*, *regime de
-  funcionamento*, nationality and municipalities. Those fields are free
-  text: type them as SIGO's list names them.
-- The screen order comes from published walkthroughs of the "Outra
-  Formação Profissional" flow, not from SIGO's documentation. SIGO may
-  ask for fields the sheet does not list yet.
+- **Import files.** `WriteModules`, `WriteCourses`, `WriteActions` and `WriteTrainees` write the Excel
+  file that SIGO's import box takes on the screens Módulos, Cursos, Ações de Formação and Formandos e
+  Inscrições. They check every row against SIGO's rules and code lists, and write nothing if any row is
+  wrong. `Problems` lists every problem at once, each with a field path. `Templates` returns each file's
+  sheets and headers as SIGO's own templates have them.
+- **Code lists.** Countries, districts, concelhos, document types and subtypes, issuers, funding systems,
+  schooling, regimes, assessments, scales, and the CNAEF areas (`Areas`, Portaria 256/2005).
+  `lists_gen.go` is generated from SIGO's templates by `internal/genlists`.
+- **Checks.** `ValidNIF`, `ValidCC` (the Cartão de Cidadão check digits), `ValidPostalCode`,
+  `ValidFullName`, and `Action.Validate` for a whole action: the dates are in order, and each identity
+  document is still valid on the action's last day.
+- **What SIGO cannot import.** `EntrySheet` lists, screen by screen, what a person types in for an action:
+  enrolments, plans and results. `NewCertificate` fills the fields of the certificate model of
+  Portaria 474/2010.
 
-## Roadmap
+## sigod
 
-1. **Import file.** Training courses on SIGO mention importing trainees,
-   modules and actions, but the file format is not published. Once the
-   operator documents it, add an exporter for that file next to
-   `EntrySheet`.
-2. **Browser driver, as a last resort.** It would sign in with the
-   entity's own SIGO username and password and fill the same screens the
-   entry sheet lists. Sign-in with Chave Móvel Digital needs the holder's
-   phone and PIN and cannot be automated.
+| What | HTTP | MCP tool |
+|---|---|---|
+| The entity's modules, courses | `GET /v1/modules`, `GET /v1/courses` | `sigo_modules`, `sigo_courses` |
+| Training actions, by code or start date | `GET /v1/actions` | `sigo_actions` |
+| A trainee, by SIGO number, NIF, document or name | `GET /v1/trainees` | `sigo_find_trainees` |
+| Enrolments, by trainee, action or dates | `GET /v1/enrolments` | `sigo_find_enrolments` |
+| One of SIGO's code lists | `GET /v1/lists/{name}` | `sigo_list` |
+| Prepare an import of modules, courses, actions or trainees | `POST /v1/imports/{kind}` | `sigo_prepare_{kind}_import` |
+| A prepared import, and SIGO's answer | `GET /v1/imports/{id}` | `sigo_import` |
+| The file of a prepared import, to look at | `GET /v1/imports/{id}/file` | |
+| **Confirm an import: the one change** | `POST /v1/imports/{id}/confirm` | none |
 
-Every user must use their own entity's SIGO credentials. This library
-never asks for anyone else's, and no future part of it will.
+SIGO shows at most 110 training actions per search. A result marked `"partial": true` may be missing
+some, so narrow the filters.
+
+### Run it
+
+```sh
+go install github.com/septagon-oss/sigo/sigod@latest
+export SIGO_USER=… SIGO_PASSWORD=…              # the entity's SIGO account
+export SIGOD_TOKEN=$(openssl rand -hex 24)          # for programs and AIs: reads and previews
+export SIGOD_APPROVER_TOKEN=$(openssl rand -hex 24) # for the person who confirms imports
+sigod serve                                         # listens on 127.0.0.1:8080
+```
+
+sigod reads these four variables and removes them from its environment. Keep them in a secret manager,
+and run sigod with something like `sops exec-env` or your service manager's credentials. It listens
+on the loopback address. Put TLS in front of it before you open it to a network.
+
+To try it without a SIGO account, run `sigod fake`. It starts a pretend SIGO on 127.0.0.1:8081 with
+made-up rows. Then run `sigod serve -sigo http://127.0.0.1:8081` with the user `demo` and the
+password `demo`.
+
+### Postman and other clients
+
+A running sigod serves its OpenAPI 3.1 document at `/openapi.json`, without a token. `sigod openapi`
+prints the same document, and `sigod openapi -3.0` prints it as OpenAPI 3.0 for tools that do not read
+3.1. In Postman, choose **Import**, give it the file or the URL, set the collection's authorization to
+**Bearer Token**, and use the reader's token. Client generators such as `oapi-codegen` take the same
+document.
+
+### AIs (MCP)
+
+sigod serves MCP over streamable HTTP at `/mcp`, and accepts the reader's token there. For Claude Code:
+
+```sh
+claude mcp add --transport http sigo http://127.0.0.1:8080/mcp --header "Authorization: Bearer $SIGOD_TOKEN"
+```
+
+An AI can read and prepare imports. It cannot confirm one: no MCP tool confirms, and `/mcp` refuses the
+approver's token.
+
+### Imports: a preview, then a person
+
+```sh
+curl -H "Authorization: Bearer $SIGOD_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"rows":[{"code":"M01","area":"345","name":"Deveres","assessment":"QT","minutes":90,"active":true}]}' \
+  http://127.0.0.1:8080/v1/imports/modules
+```
+
+If any row is wrong, the answer is `422` and lists each problem at `body.rows[i].field`, without the
+value. Otherwise the answer is `201` with a preview: its id, the number of rows, the file's address and
+SHA-256, and the address to confirm. A person looks at the file. To send it, they POST to the confirm
+address with the approver's token:
+
+```sh
+curl -X POST -H "Authorization: Bearer $SIGOD_APPROVER_TOKEN" http://127.0.0.1:8080/v1/imports/<id>/confirm
+```
+
+sigod then opens the screen in SIGO, chooses the file in the import box and clicks Gravar, once, as a
+person would. A second confirmation answers `409`. The preview then holds what SIGO said, and sigod
+drops the file. Previews live in memory for 24 hours. A preview that says `failed` may still have
+reached SIGO, so look in SIGO before you prepare the import again.
+
+### The nightly check
+
+`sigod check` signs in and reads every screen sigod uses. It also downloads the four import templates.
+It reports any difference from what sigod expects, and exits 1 if it finds one. It reads only: about a
+hundred page loads, in about 20 seconds. `sigod/deploy` has systemd user units that run it every night,
+and a script that sends a failure to Pushover.
+
+## How sigod keeps SIGO safe
+
+- **It can click only a short, fixed list:**
+  - sign in and sign out;
+  - the menu entries for Módulos, Cursos, Ações de Formação, Formandos e Inscrições and Gestão de
+    Inscrições;
+  - Pesquisar or Filtrar, and the next page of a result;
+  - the download of an import template;
+  - Gravar in an import box.
+
+  Every other request is refused before it leaves the process.
+- **A click sends the form exactly as SIGO rendered it.** Only the search fields, and in an import the
+  file field, may differ. sigod follows SIGO's redirects only within SIGO, and never to a page it has
+  already visited.
+- **The one change is the file a person confirmed.** sigod checks the file's SHA-256 before it leaves.
+- **Logs hold no secret or personal data:** the method, path, status and duration of each API call,
+  never its query or body. Tests check this.
+- **Every safeguard has a test that fails without it.** The guard was checked by removing each check in
+  turn.
+
+## Limits
+
+- Enrolments and results cannot go through an import. A person types them in, using `EntrySheet`.
+- sigod has not yet seen SIGO's answer to a real import. It reports SIGO's new message, any question,
+  and any file SIGO sends back. Look in SIGO after the first import.
+- Sign-in with Chave Móvel Digital needs the holder's phone, so sigod signs in with a username and
+  password.
 
 ## Legal basis
 
@@ -102,19 +181,22 @@ never asks for anyone else's, and no future part of it will.
 
 ## Resumo em português
 
-Biblioteca Go, de código aberto, para os dados que uma entidade formadora
-regista no SIGO, que não tem API pública. A biblioteca:
+Ferramentas de código aberto, em Go, que dão ao SIGO a API que ele não tem.
 
-- valida a ação, os formandos e os documentos (NIF, NIPC, Cartão de
-  Cidadão, código postal, nome completo, datas, validade do documento) e
-  devolve todos os problemas de uma vez;
-- produz, por ação, uma folha com o que se escreve em cada ecrã do SIGO,
-  em CSV ou texto;
-- preenche os campos do certificado da Portaria n.º 474/2010, que só é
-  emitido com aproveitamento.
+- **A biblioteca** escreve os ficheiros Excel que o SIGO importa nos ecrãs Módulos, Cursos, Ações de
+  Formação e Formandos e Inscrições. Valida antes cada linha contra as regras e as listas do próprio
+  SIGO (NIF, Cartão de Cidadão, código postal, concelhos, países, áreas CNAEF) e não escreve nada se
+  houver um erro. Diz todos os erros de uma vez. Não usa nada além da biblioteca padrão do Go e não
+  contacta o SIGO.
+- **O serviço `sigod`** entra no SIGO por uma entidade e oferece o seu trabalho como API HTTP. A API
+  tem documento OpenAPI, para o Postman, e as mesmas operações existem como ferramentas MCP, para IAs.
+  As consultas respondem logo. Uma alteração devolve uma pré-visualização, e só segue quando uma pessoa
+  a confirma, pela importação de Excel do próprio SIGO.
+- **Proteções.** O `sigod` só carrega numa lista fixa de botões, envia cada formulário tal como o SIGO
+  o mostrou, e não regista palavras-passe nem dados pessoais. Uma verificação noturna, só de leitura,
+  avisa quando o SIGO muda.
 
-Não comunica com o SIGO. Cada utilizador usa as credenciais da sua própria
-entidade.
+Projeto independente, sem ligação ao operador do SIGO. Cada entidade usa a sua própria conta do SIGO.
 
 ## Licence
 

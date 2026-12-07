@@ -26,7 +26,7 @@ type Preview struct {
 	Kind    string    `json:"kind" enum:"modules,courses,actions,trainees"`
 	Screen  string    `json:"screen" doc:"The SIGO screen whose import box receives the file."`
 	Rows    int       `json:"rows"`
-	File    string    `json:"file" doc:"Where to download the file, to look at it before confirming."`
+	File    string    `json:"file,omitempty" doc:"Where to download the file, to look at it before confirming; gone once sent."`
 	SHA256  string    `json:"sha256" doc:"The file's SHA-256."`
 	Status  string    `json:"status" enum:"pending,sending,sent,failed" doc:"pending until a person confirms; sent once SIGO took the file; failed when sending did not work, and then look at SIGO before preparing it again."`
 	Expires time.Time `json:"expires" doc:"When sigod forgets the preview. It keeps previews in memory only."`
