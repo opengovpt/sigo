@@ -1,11 +1,13 @@
-// Package sigo models what a training entity records in SIGO, the
-// Portuguese state system for training actions, trainees and the training
-// certificate of Portaria 474/2010, and checks it before anyone types it in.
+// Package sigo models what a training entity records in SIGO, the Portuguese state system for training
+// actions, trainees and the training certificate of Portaria 474/2010, and prepares it for SIGO.
 //
-// SIGO has no public API. This package does not talk to SIGO: it validates
-// an action with its trainees (Action.Validate), lists what a person types
-// into SIGO's screens (EntrySheet), and builds the certificate's fields
-// (NewCertificate). Dates use only their year, month and day.
+// SIGO has no public API. It imports Excel files on four screens, and this package writes them:
+// WriteModules, WriteCourses, WriteActions and WriteTrainees check every row against SIGO's rules and code
+// lists (lists.go, and lists_gen.go generated from SIGO's own templates) and write nothing when a row is
+// wrong. What SIGO cannot import, enrolments and results, a person types in: EntrySheet lists it screen by
+// screen. NewCertificate builds the certificate's fields. Dates use only their year, month and day.
+//
+// The package uses only the standard library. Talking to SIGO itself is the service sigod's work.
 package sigo
 
 import "time"
