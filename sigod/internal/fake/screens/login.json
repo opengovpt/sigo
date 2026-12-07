@@ -1,0 +1,23 @@
+{
+  "screen": "Login",
+  "path": "/Login.jsp",
+  "forms": [
+    {
+      "id": "form1",
+      "path": "/Login.jsp",
+      "fields": [
+        "text form1:tfUtilizador",
+        "password form1:pfSenha",
+        "text form1:hiddenFieldVersion",
+        "hidden form1_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "submit form1:btLogin",
+        "link form1:ihEntrar",
+        "link form1:hlRecuperarSenha",
+        "link form1:logoCartaoCidadao"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,134 @@
+{
+  "screen": "Módulos",
+  "path": "/bolsasFormacao/OFP/GestaoModulos.jsp",
+  "forms": [
+    {
+      "id": "form_header",
+      "path": "/areareservada/faces/bolsasFormacao/OFP/GestaoModulos.jsp",
+      "fields": [
+        "hidden form_header:Pf_header:auxFlag",
+        "hidden form_header:Pf_header:flagSubmit",
+        "hidden form_header_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "link form_header:Pf_header:linkSair"
+      ]
+    },
+    {
+      "id": "form_menu",
+      "path": "/areareservada/faces/bolsasFormacao/OFP/GestaoModulos.jsp",
+      "fields": [
+        "hidden form_menu_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "link form_menu:Pf_menu:LINK500",
+        "link form_menu:Pf_menu:LINK520",
+        "link form_menu:Pf_menu:LINK530",
+        "link form_menu:Pf_menu:LINK540",
+        "link form_menu:Pf_menu:LINK560",
+        "link form_menu:Pf_menu:LINK525",
+        "link form_menu:Pf_menu:LINK910",
+        "link form_menu:Pf_menu:LINK920",
+        "link form_menu:Pf_menu:LINK710",
+        "link form_menu:Pf_menu:LINK720",
+        "link form_menu:Pf_menu:LINK570",
+        "link form_menu:Pf_menu:LINK590",
+        "link form_menu:Pf_menu:LINK600",
+        "link form_menu:Pf_menu:LINK575",
+        "link form_menu:Pf_menu:LINK210",
+        "link form_menu:Pf_menu:LINK100",
+        "link form_menu:Pf_menu:LINK90"
+      ]
+    },
+    {
+      "id": "form_excel_msg",
+      "path": "/areareservada/faces/bolsasFormacao/OFP/GestaoModulos.jsp",
+      "fields": [
+        "hidden form_excel_msg_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": null
+    },
+    {
+      "id": "form_excel",
+      "path": "/areareservada/faces/bolsasFormacao/OFP/GestaoModulos.jsp",
+      "multipart": true,
+      "fields": [
+        "hidden com_sun_rave_web_ui_appbase_renderer_CommandLinkRendererer",
+        "file form_excel:fileUploadExcel",
+        "hidden form_excel:fileUploadExcel_com.sun.rave.web.ui.uploadParam",
+        "hidden form_excel_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "command form_excel:DownloadTemplateFileXLS",
+        "command form_excel:DownloadTemplateFileXLSX",
+        "command form_excel:ihUpload"
+      ]
+    },
+    {
+      "id": "form1",
+      "path": "/areareservada/faces/bolsasFormacao/OFP/GestaoModulos.jsp",
+      "fields": [
+        "checkbox form1:cbActivo",
+        "text form1:tfCod",
+        "text form1:tfDesig",
+        "select form1:ddAreaFormacao",
+        "select form1:ddTipoAvaliacao",
+        "text form1:tfDeDuracao",
+        "text form1:tfADuracao",
+        "hidden form1_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "link form1:ihPesquisar",
+        "link form1:ihAdicionarModulos",
+        "link form1:ihLimpar",
+        "link form1:ihExportar",
+        "link form1:linkAdicionarModulosSeleccionadosPlano",
+        "link form1:ihVoltar"
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "id": "form1:table1:tableRowGroup1",
+      "columns": [
+        {
+          "ID": "tcCodigo",
+          "Header": "Código"
+        },
+        {
+          "ID": "tcDesig",
+          "Header": "Designação"
+        },
+        {
+          "ID": "tcAreasFormacao",
+          "Header": "Área Formação"
+        },
+        {
+          "ID": "tcTipoAvaliacao",
+          "Header": "Tipo Avaliação"
+        },
+        {
+          "ID": "tcDuracao",
+          "Header": "Duração (hh:mm)"
+        },
+        {
+          "ID": "tcActivo",
+          "Header": "Activo"
+        },
+        {
+          "ID": "tableColumn6",
+          "Header": "Selecionar"
+        },
+        {
+          "ID": "tableColumn2",
+          "Header": ""
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,160 @@
+{
+  "screen": "Ações de Formação",
+  "path": "/accoesFormacao/PesquisarAccoesFormacao.jsp",
+  "forms": [
+    {
+      "id": "form_header",
+      "path": "/areareservada/faces/accoesFormacao/PesquisarAccoesFormacao.jsp",
+      "fields": [
+        "hidden form_header:Pf_header:auxFlag",
+        "hidden form_header:Pf_header:flagSubmit",
+        "hidden form_header_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "link form_header:Pf_header:linkSair"
+      ]
+    },
+    {
+      "id": "form_menu",
+      "path": "/areareservada/faces/accoesFormacao/PesquisarAccoesFormacao.jsp",
+      "fields": [
+        "hidden form_menu_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "link form_menu:Pf_menu:LINK500",
+        "link form_menu:Pf_menu:LINK520",
+        "link form_menu:Pf_menu:LINK530",
+        "link form_menu:Pf_menu:LINK540",
+        "link form_menu:Pf_menu:LINK560",
+        "link form_menu:Pf_menu:LINK525",
+        "link form_menu:Pf_menu:LINK910",
+        "link form_menu:Pf_menu:LINK920",
+        "link form_menu:Pf_menu:LINK710",
+        "link form_menu:Pf_menu:LINK720",
+        "link form_menu:Pf_menu:LINK570",
+        "link form_menu:Pf_menu:LINK590",
+        "link form_menu:Pf_menu:LINK600",
+        "link form_menu:Pf_menu:LINK575",
+        "link form_menu:Pf_menu:LINK210",
+        "link form_menu:Pf_menu:LINK100",
+        "link form_menu:Pf_menu:LINK90"
+      ]
+    },
+    {
+      "id": "form_excel_msg",
+      "path": "/areareservada/faces/accoesFormacao/PesquisarAccoesFormacao.jsp",
+      "fields": [
+        "hidden form_excel_msg_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": null
+    },
+    {
+      "id": "form_excel",
+      "path": "/areareservada/faces/accoesFormacao/PesquisarAccoesFormacao.jsp",
+      "multipart": true,
+      "fields": [
+        "hidden com_sun_rave_web_ui_appbase_renderer_CommandLinkRendererer",
+        "file form_excel:fileUploadExcel",
+        "hidden form_excel:fileUploadExcel_com.sun.rave.web.ui.uploadParam",
+        "hidden form_excel_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "command form_excel:DownloadTemplateFileXLS",
+        "command form_excel:DownloadTemplateFileXLSX",
+        "command form_excel:ihUpload"
+      ]
+    },
+    {
+      "id": "form1",
+      "path": "/areareservada/faces/accoesFormacao/PesquisarAccoesFormacao.jsp",
+      "fields": [
+        "text form1:tfCodAdministrativo",
+        "text form1:dtInicioDe",
+        "text form1:dtInicioA",
+        "select form1:ddModalidade",
+        "select form1:ddRegime",
+        "select form1:ddEntidadeFormadora",
+        "hidden form1_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "submit form1:button1",
+        "link form1:ihLimpar",
+        "link form1:ihExportar",
+        "link form1:ihExportarPedidos",
+        "link form1:ihExportarRede",
+        "link form1:ihPesquisar",
+        "link form1:linkResumo",
+        "link form1:ihAdicionarAccaoModalidades"
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "id": "form1:tableGeral:tableRowGroupGeral",
+      "columns": [
+        {
+          "ID": "tableColumnGeral1",
+          "Header": "Estado"
+        },
+        {
+          "ID": "tableColumnGeral2",
+          "Header": "Total"
+        },
+        {
+          "ID": "tableColumnGeral3",
+          "Header": "Grupos/ Turmas"
+        }
+      ]
+    },
+    {
+      "id": "form1:table1:tableRowGroup1",
+      "columns": [
+        {
+          "ID": "tableColumn1",
+          "Header": "Cód. Admin."
+        },
+        {
+          "ID": "tableColumn3",
+          "Header": "Entidade Formadora"
+        },
+        {
+          "ID": "tableColumn31",
+          "Header": "Entidade Promotora"
+        },
+        {
+          "ID": "tableColumnDtIni",
+          "Header": "Data Início"
+        },
+        {
+          "ID": "tableColumnDtFim",
+          "Header": "Data Fim"
+        },
+        {
+          "ID": "tableColumn6",
+          "Header": "Plano"
+        },
+        {
+          "ID": "tableColumn7",
+          "Header": "Estado"
+        },
+        {
+          "ID": "tableColumn70",
+          "Header": "(*)"
+        },
+        {
+          "ID": "tableColumn71",
+          "Header": "P"
+        },
+        {
+          "ID": "tableColumnS",
+          "Header": ""
+        }
+      ]
+    }
+  ]
+}

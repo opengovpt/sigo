@@ -1,0 +1,44 @@
+{
+  "screen": "Inicio",
+  "path": "/Inicio.jsp",
+  "forms": [
+    {
+      "id": "form1",
+      "path": "/areareservada/faces/Inicio.jsp",
+      "fields": [
+        "hidden form1:Pf_header:auxFlag",
+        "hidden form1:Pf_header:flagSubmit",
+        "hidden form1_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "link form1:Pf_header:linkSair",
+        "link form1:Pf_menu:LINK500",
+        "link form1:Pf_menu:LINK520",
+        "link form1:Pf_menu:LINK530",
+        "link form1:Pf_menu:LINK540",
+        "link form1:Pf_menu:LINK560",
+        "link form1:Pf_menu:LINK525",
+        "link form1:Pf_menu:LINK910",
+        "link form1:Pf_menu:LINK920",
+        "link form1:Pf_menu:LINK710",
+        "link form1:Pf_menu:LINK720",
+        "link form1:Pf_menu:LINK570",
+        "link form1:Pf_menu:LINK590",
+        "link form1:Pf_menu:LINK600",
+        "link form1:Pf_menu:LINK575",
+        "link form1:Pf_menu:LINK210",
+        "link form1:Pf_menu:LINK100",
+        "link form1:Pf_menu:LINK90",
+        "link form1:Pf_infoTipoEntidade:hlSeleccionaCno",
+        "link form1:Pf_infoTipoEntidade:hlSeleccionaEntidade",
+        "link form1:ih1",
+        "link form1:ih2",
+        "link form1:ih3",
+        "link form1:ih4",
+        "link form1:ih5",
+        "link form1:Pf_footer:hyperlinkPriv"
+      ]
+    }
+  ]
+}

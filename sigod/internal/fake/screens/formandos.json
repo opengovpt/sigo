@@ -1,0 +1,123 @@
+{
+  "screen": "Formandos e Inscrições",
+  "path": "/alunos/GestaoAlunos.jsp",
+  "forms": [
+    {
+      "id": "form_header",
+      "path": "/areareservada/faces/alunos/GestaoAlunos.jsp",
+      "fields": [
+        "hidden form_header:Pf_header:auxFlag",
+        "hidden form_header:Pf_header:flagSubmit",
+        "hidden form_header_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "link form_header:Pf_header:linkSair"
+      ]
+    },
+    {
+      "id": "form_menu",
+      "path": "/areareservada/faces/alunos/GestaoAlunos.jsp",
+      "fields": [
+        "hidden form_menu_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "link form_menu:Pf_menu:LINK500",
+        "link form_menu:Pf_menu:LINK520",
+        "link form_menu:Pf_menu:LINK530",
+        "link form_menu:Pf_menu:LINK540",
+        "link form_menu:Pf_menu:LINK560",
+        "link form_menu:Pf_menu:LINK525",
+        "link form_menu:Pf_menu:LINK910",
+        "link form_menu:Pf_menu:LINK920",
+        "link form_menu:Pf_menu:LINK710",
+        "link form_menu:Pf_menu:LINK720",
+        "link form_menu:Pf_menu:LINK570",
+        "link form_menu:Pf_menu:LINK590",
+        "link form_menu:Pf_menu:LINK600",
+        "link form_menu:Pf_menu:LINK575",
+        "link form_menu:Pf_menu:LINK210",
+        "link form_menu:Pf_menu:LINK100",
+        "link form_menu:Pf_menu:LINK90"
+      ]
+    },
+    {
+      "id": "form_excel_msg",
+      "path": "/areareservada/faces/alunos/GestaoAlunos.jsp",
+      "fields": [
+        "hidden form_excel_msg_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": null
+    },
+    {
+      "id": "form_excel",
+      "path": "/areareservada/faces/alunos/GestaoAlunos.jsp",
+      "multipart": true,
+      "fields": [
+        "hidden com_sun_rave_web_ui_appbase_renderer_CommandLinkRendererer",
+        "file form_excel:fileUploadExcel",
+        "hidden form_excel:fileUploadExcel_com.sun.rave.web.ui.uploadParam",
+        "hidden form_excel_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "command form_excel:DownloadTemplateFileXLS",
+        "command form_excel:DownloadTemplateFileXLSX",
+        "command form_excel:ihUpload"
+      ]
+    },
+    {
+      "id": "form1",
+      "path": "/areareservada/faces/alunos/GestaoAlunos.jsp",
+      "fields": [
+        "text form1:tfSigo",
+        "text form1:tfNome",
+        "text form1:tfNDocumento",
+        "text form1:tfNif",
+        "text form1:dtNascimento",
+        "text form1:hiddenFieldVersion",
+        "hidden form1_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "submit form1:btSubmit",
+        "link form1:ihFiltrar",
+        "link form1:ihCriarAlunos",
+        "link form1:ihCriarEncEduca"
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "id": "form1:table1:tableRowGroup1",
+      "columns": [
+        {
+          "ID": "tableColumn9",
+          "Header": "Nº SIGO"
+        },
+        {
+          "ID": "tableColumn6",
+          "Header": "NIF"
+        },
+        {
+          "ID": "tableColumn2",
+          "Header": "Nome"
+        },
+        {
+          "ID": "tableColumn4",
+          "Header": "Nº Ident."
+        },
+        {
+          "ID": "tableColumn5",
+          "Header": "Data Nasc."
+        },
+        {
+          "ID": "tableColumn7",
+          "Header": ""
+        }
+      ]
+    }
+  ]
+}

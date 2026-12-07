@@ -1,0 +1,99 @@
+{
+  "screen": "Gestão de Inscrições",
+  "path": "/processosEntidades/PesquisarFormandoEnt.jsp",
+  "forms": [
+    {
+      "id": "form1",
+      "path": "/areareservada/faces/processosEntidades/PesquisarFormandoEnt.jsp",
+      "fields": [
+        "hidden form1:Pf_header:auxFlag",
+        "hidden form1:Pf_header:flagSubmit",
+        "text form1:tfNrSigo",
+        "text form1:tfNDocumentoIdent",
+        "text form1:tfNome",
+        "text form1:tfCodAdmin",
+        "text form1:dtIniInscricao",
+        "text form1:dtFimInscricao",
+        "hidden form1_hidden",
+        "hidden javax.faces.ViewState"
+      ],
+      "controls": [
+        "submit form1:button1",
+        "link form1:Pf_header:linkSair",
+        "link form1:Pf_menu:LINK500",
+        "link form1:Pf_menu:LINK520",
+        "link form1:Pf_menu:LINK530",
+        "link form1:Pf_menu:LINK540",
+        "link form1:Pf_menu:LINK560",
+        "link form1:Pf_menu:LINK525",
+        "link form1:Pf_menu:LINK910",
+        "link form1:Pf_menu:LINK920",
+        "link form1:Pf_menu:LINK710",
+        "link form1:Pf_menu:LINK720",
+        "link form1:Pf_menu:LINK570",
+        "link form1:Pf_menu:LINK590",
+        "link form1:Pf_menu:LINK600",
+        "link form1:Pf_menu:LINK575",
+        "link form1:Pf_menu:LINK210",
+        "link form1:Pf_menu:LINK100",
+        "link form1:Pf_menu:LINK90",
+        "link form1:Pf_infoTipoEntidade:hlSeleccionaCno",
+        "link form1:Pf_infoTipoEntidade:hlSeleccionaEntidade",
+        "link form1:Pf_tituloMsg:ihOk",
+        "link form1:Pf_tituloMsg:ihCancel",
+        "link form1:ihPesquisar",
+        "link form1:ihResumo",
+        "link form1:ihExportar",
+        "link form1:linkPesquisaAvancada",
+        "link form1:Pf_footer:hyperlinkPriv"
+      ]
+    }
+  ],
+  "tables": [
+    {
+      "id": "form1:table1:tableRowGroup1",
+      "columns": [
+        {
+          "ID": "tableColumn1",
+          "Header": "Nº SIGO"
+        },
+        {
+          "ID": "tableColumn3",
+          "Header": "Nome Formando"
+        },
+        {
+          "ID": "tableColumn9",
+          "Header": "Nº Ident."
+        },
+        {
+          "ID": "tableColumn2",
+          "Header": "Cód. Admin"
+        },
+        {
+          "ID": "tableColumn4",
+          "Header": "Data Insc."
+        },
+        {
+          "ID": "tableColumn45",
+          "Header": "Plano"
+        },
+        {
+          "ID": "tableColumn5",
+          "Header": "Estado Escolar"
+        },
+        {
+          "ID": "tableColumn7",
+          "Header": "Estado Profissional"
+        },
+        {
+          "ID": "tableColumn8",
+          "Header": ""
+        },
+        {
+          "ID": "tableColumnDCBMOD",
+          "Header": ""
+        }
+      ]
+    }
+  ]
+}
