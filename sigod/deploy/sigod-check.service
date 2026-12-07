@@ -1,0 +1,14 @@
+# Runs sigod check, read-only: it signs in to SIGO, reads the screens and import templates sigod uses, and
+# fails when they differ from what sigod expects. The SIGO account comes from a sops-encrypted dotenv file
+# with SIGO_USER and SIGO_PASSWORD. On failure, sigod-check-alert.service tells a person.
+[Unit]
+Description=sigod check: read SIGO's screens and templates, read-only, and report changes
+Documentation=https://github.com/septagon-oss/sigo
+OnFailure=sigod-check-alert.service
+
+[Service]
+Type=oneshot
+Environment=TMPDIR=%h/.cache/sigod
+ExecStartPre=/usr/bin/mkdir -p %h/.cache/sigod
+ExecStart=/usr/bin/sops exec-env %h/.config/sigo/sigo.env "%h/.local/bin/sigod check"
+TimeoutStartSec=15min

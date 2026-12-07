@@ -1,0 +1,16 @@
+#!/bin/sh
+# Tells a person, through Pushover, that sigod check failed, with the end of its output: counts and
+# differences only, as sigod check prints no person's data. DRY_RUN=1 prints the message instead.
+set -eu
+dir=${PUSHOVER_DIR:-$HOME/.config/sigod}
+msg=$(journalctl --user -u sigod-check.service -n 25 --no-pager -o cat | tail -c 900)
+if [ "${DRY_RUN:-}" = 1 ]; then
+	printf '%s\n' "$msg"
+	exit 0
+fi
+curl -fsS --max-time 30 \
+	--form-string "token=$(cat "$dir/pushover-app")" \
+	--form-string "user=$(cat "$dir/pushover-user")" \
+	--form-string "title=sigod check failed" \
+	--form-string "message=${msg:-sigod check failed without output}" \
+	https://api.pushover.net/1/messages.json >/dev/null
