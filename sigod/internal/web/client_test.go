@@ -99,8 +99,12 @@ func TestSearchesReadEveryPage(t *testing.T) {
 		t.Fatalf("the actions' cut message, still showing, made the courses partial: %v", err)
 	}
 	r, err = c.Search(ctx, "Ações de Formação", map[string]string{"form1:tfCodAdministrativo": "A007"})
-	if err != nil || len(r.Rows) != 1 || !r.Partial {
-		t.Fatalf("SIGO still shows the cut message, so a narrower search errs towards partial: %v %+v", err, r)
+	if err != nil || len(r.Rows) != 1 || r.Partial {
+		t.Fatalf("SIGO still shows the cut message, but a result smaller than the cut is whole: %v %+v", err, r)
+	}
+	r, err = c.Search(ctx, "Ações de Formação", nil)
+	if err != nil || len(r.Rows) != 110 || !r.Partial || r.Message != "" {
+		t.Fatalf("a second cut, under the same message: %v, %d rows, partial %v", err, len(r.Rows), r.Partial)
 	}
 }
 

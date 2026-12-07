@@ -57,8 +57,9 @@ type Client struct {
 	hc             *http.Client
 	log            *slog.Logger
 
-	mu   sync.Mutex
-	page *Page // the screen SIGO shows now; nil before signing in
+	mu    sync.Mutex
+	page  *Page // the screen SIGO shows now; nil before signing in
+	cutAt int   // how many actions SIGO showed when it last said it shows only some
 }
 
 // New returns a client for SIGO at base, such as https://www.sigo.pt, that signs in with the account's user
@@ -112,8 +113,8 @@ type Result struct {
 	// shows it on every screen until another replaces it, so a message already showing before the search is
 	// not reported.
 	Message string
-	// Partial is whether SIGO may not have shown every result: it said so (only Ações de Formação does, and
-	// as its message may be an earlier search's, this errs towards true), or the pages did not end.
+	// Partial is whether SIGO may not have shown every result: it said so (only Ações de Formação does), or
+	// the pages did not end.
 	Partial bool
 }
 
@@ -161,7 +162,7 @@ func (c *Client) Search(ctx context.Context, screen string, filters map[string]s
 	if p.Message != before {
 		r.Message = p.Message
 	}
-	r.Partial = screen == "Ações de Formação" && strings.Contains(p.Message, cut)
+	cutNow, cutNew := screen == "Ações de Formação" && strings.Contains(p.Message, cut), p.Message != before
 	for page := 2; ; page++ {
 		f, ctl, ok := p.Find(next)
 		if !ok {
@@ -181,6 +182,16 @@ func (c *Client) Search(ctx context.Context, screen string, filters map[string]s
 			break
 		}
 		r.Rows = append(r.Rows, t.Rows...)
+	}
+	// SIGO's cut message stays on after the search that caused it. sigod's session starts without one, so
+	// it saw that search, and how many results SIGO stopped at: a later result with fewer was not cut.
+	if cutNow {
+		if cutNew || c.cutAt == 0 {
+			c.cutAt = len(r.Rows)
+			r.Partial = true
+		} else if len(r.Rows) >= c.cutAt {
+			r.Partial = true
+		}
 	}
 	return r, nil
 }
