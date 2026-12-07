@@ -12,7 +12,7 @@ import (
 // sigod check compares SIGO's screens with recorded shapes; the fake SIGO is built from the same shapes.
 type Shape struct {
 	Screen string       `json:"screen"`
-	Path   string       `json:"path"`
+	Path   string       `json:"path"` // the screen's own address
 	Forms  []FormShape  `json:"forms"`
 	Tables []TableShape `json:"tables,omitempty"`
 }
@@ -40,8 +40,15 @@ func (p *Page) Shape(screen string) Shape {
 	if p.URL != nil {
 		s.Path = clean(p.URL.Path)
 	}
+	// After a click SIGO shows the next screen at the address the click posted to; a screen's own address is
+	// where its main form posts, without the prefix SIGO redirects away.
+	if f := p.Form("form1"); f != nil {
+		if u, err := url.Parse(f.Action); err == nil {
+			s.Path = strings.TrimPrefix(clean(u.Path), "/areareservada/faces")
+		}
+	}
 	for _, f := range p.Forms {
-		fs := FormShape{ID: f.ID, Path: f.Action, Multipart: strings.HasPrefix(f.Enctype, "multipart/")}
+		fs := FormShape{ID: f.ID, Path: f.Action, Multipart: f.multipart()}
 		if u, err := url.Parse(f.Action); err == nil {
 			fs.Path = clean(u.Path)
 		}

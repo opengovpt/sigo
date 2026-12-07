@@ -19,6 +19,7 @@ import (
 	"net/http/cookiejar"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -103,41 +104,89 @@ func (c *Client) Open(ctx context.Context, screen string) (*Page, error) {
 	return c.open(ctx, screen)
 }
 
-// Search opens a screen, fills its search's filters (SIGO's field name → value), runs the search and
-// returns the table it fills, with the message SIGO shows, if any.
-func (c *Client) Search(ctx context.Context, screen string, filters map[string]string) (*Table, string, error) {
+// Result is a search's answer: its table's columns, the rows of all its pages, and what SIGO said.
+type Result struct {
+	Columns []Column
+	Rows    [][]string
+	// Message is what SIGO said about this search. SIGO keeps its last message for the whole session and
+	// shows it on every screen until another replaces it, so a message already showing before the search is
+	// not reported.
+	Message string
+	// Partial is whether SIGO may not have shown every result: it said so (only Ações de Formação does, and
+	// as its message may be an earlier search's, this errs towards true), or the pages did not end.
+	Partial bool
+}
+
+// maxPages bounds how many pages of results sigod reads for one search.
+const maxPages = 100
+
+// cut is how SIGO says it shows only some of the results.
+const cut = "Não estão visiveis todos os resultados"
+
+// next is the link to a result's next page; on the last page SIGO shows it disabled, not as a link.
+const next = "form1:table1:_tableActionsBottom:_paginationNextButton"
+
+// Search opens a screen, fills its search's filters (SIGO's field name → value), runs the search and reads
+// every page of the table it fills.
+func (c *Client) Search(ctx context.Context, screen string, filters map[string]string) (Result, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s, ok := Searches[screen]
 	if !ok {
-		return nil, "", fmt.Errorf("sigod does not search %q", screen)
+		return Result{}, fmt.Errorf("sigod does not search %q", screen)
 	}
 	p, err := c.open(ctx, screen)
 	if err != nil {
-		return nil, "", err
+		return Result{}, err
 	}
+	before := p.Message
 	f, ctl, ok := p.Find(s.Control)
 	if !ok {
-		return nil, "", fmt.Errorf("SIGO's %s has no %s", screen, s.Control)
+		return Result{}, fmt.Errorf("SIGO's %s has no %s", screen, s.Control)
 	}
 	for name := range filters {
 		if _, ok := f.Field(name); !ok {
-			return nil, "", fmt.Errorf("SIGO's %s has no field %s", screen, name)
+			return Result{}, fmt.Errorf("SIGO's %s has no field %s", screen, name)
 		}
 	}
 	if p, err = c.click(ctx, f, ctl, filters, nil); err != nil {
-		return nil, "", err
+		return Result{}, err
 	}
 	c.page = p
 	t := p.Table(s.Table)
 	if t == nil {
-		return nil, "", fmt.Errorf("SIGO's %s shows no table %s", screen, s.Table)
+		return Result{}, fmt.Errorf("SIGO's %s shows no table %s", screen, s.Table)
 	}
-	return t, p.Message, nil
+	r := Result{Columns: t.Columns, Rows: t.Rows}
+	if p.Message != before {
+		r.Message = p.Message
+	}
+	r.Partial = screen == "Ações de Formação" && strings.Contains(p.Message, cut)
+	for page := 2; ; page++ {
+		f, ctl, ok := p.Find(next)
+		if !ok {
+			break
+		}
+		if page > maxPages {
+			r.Partial = true
+			break
+		}
+		if p, err = c.click(ctx, f, ctl, nil, nil); err != nil {
+			return Result{}, err
+		}
+		c.page = p
+		t := p.Table(s.Table)
+		if t == nil || len(t.Rows) == 0 || (len(r.Rows) >= len(t.Rows) && slices.EqualFunc(r.Rows[len(r.Rows)-len(t.Rows):], t.Rows, slices.Equal)) {
+			r.Partial = true // a page that did not move on
+			break
+		}
+		r.Rows = append(r.Rows, t.Rows...)
+	}
+	return r, nil
 }
 
-// Answer is what SIGO shows after an import: its message, a file if it sends one (such as a list of the
-// rows it refused), and whether it asks a question, which sigod never answers.
+// Answer is what SIGO shows after an import: its message if it shows a new one, a file if it sends one
+// (such as a list of the rows it refused), and whether it asks a question, which sigod never answers.
 type Answer struct {
 	Message  string
 	Question bool
@@ -168,6 +217,7 @@ func (c *Client) Import(ctx context.Context, screen, filename string, data []byt
 	if field == "" {
 		return Answer{}, fmt.Errorf("SIGO's %s import box has no file field", screen)
 	}
+	before := p.Message
 	res, err := c.send(ctx, f, ctl, nil, &attachment{field, filename, data})
 	if err != nil {
 		return Answer{}, err
@@ -176,7 +226,18 @@ func (c *Client) Import(ctx context.Context, screen, filename string, data []byt
 		return Answer{File: res.file, FileName: res.name}, nil
 	}
 	c.page = res.page
-	return Answer{Message: res.page.Message, Question: res.page.Question}, nil
+	a := Answer{Question: res.page.Question}
+	if res.page.Message != before {
+		a.Message = res.page.Message
+	}
+	return a, nil
+}
+
+// Current returns the screen SIGO shows now, or nil before signing in.
+func (c *Client) Current() *Page {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.page
 }
 
 // SignOut ends SIGO's session, when there is one.
@@ -332,7 +393,7 @@ func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[str
 	}
 	var body bytes.Buffer
 	contentType := "application/x-www-form-urlencoded"
-	if strings.HasPrefix(f.Enctype, "multipart/") {
+	if f.multipart() {
 		mw := multipart.NewWriter(&body)
 		for _, x := range fields {
 			if err := mw.WriteField(x.k, x.v); err != nil {

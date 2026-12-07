@@ -65,12 +65,26 @@ type SIGO struct {
 	// Rows are, per screen, the rows its search shows: a cell per column of its table.
 	Rows map[string][][]string
 
+	// PageSize is how many rows a page of results shows (SIGO: 11 for modules and courses).
+	PageSize int
+	// Cut is how many results Ações de Formação shows at most before it says not all are visible
+	// (SIGO showed 110); 0 for no cut.
+	Cut int
+
 	mu       sync.Mutex
 	shapes   map[string]web.Shape
 	byPath   map[string]string
-	sessions map[string]bool // session key → signed in
+	sessions map[string]*session
 	clicks   []Click
 	imports  []Import
+}
+
+// session is what SIGO keeps for one person: whether signed in, its last message, which it shows on every
+// screen until another replaces it, and the last search's results and page.
+type session struct {
+	message string
+	rows    [][]string
+	page    int
 }
 
 // New returns a pretend SIGO that signs in user with password.
@@ -79,8 +93,8 @@ func New(user, password string) (*SIGO, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &SIGO{user: user, password: password, Rows: map[string][][]string{}, shapes: shapes,
-		byPath: map[string]string{}, sessions: map[string]bool{}}
+	s := &SIGO{user: user, password: password, Rows: map[string][][]string{}, PageSize: 11, Cut: 110,
+		shapes: shapes, byPath: map[string]string{}, sessions: map[string]*session{}}
 	for name, sh := range shapes {
 		s.byPath[sh.Path] = name
 	}
@@ -143,11 +157,15 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		if screen != "Login" && !s.sessions[key] {
+		if screen != "Login" && s.sessions[key] == nil {
 			http.Redirect(w, r, "/Login.jsp", http.StatusFound)
 			return
 		}
-		s.render(w, key, screen, "", nil)
+		msg := ""
+		if ses := s.sessions[key]; ses != nil {
+			msg = ses.message
+		}
+		s.render(w, key, screen, msg, nil)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -175,14 +193,15 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.clicks = append(s.clicks, click)
 	if screen == "Login" {
 		if control == "form1:ihEntrar" && values.Get("form1:tfUtilizador") == s.user && values.Get("form1:pfSenha") == s.password {
-			s.sessions[key] = true
+			s.sessions[key] = &session{}
 			http.Redirect(w, r, "/areareservada/faces/Inicio.jsp", http.StatusFound)
 			return
 		}
 		s.render(w, key, "Login", "Utilizador ou senha inválidos.", nil)
 		return
 	}
-	if !s.sessions[key] {
+	ses := s.sessions[key]
+	if ses == nil {
 		http.Redirect(w, r, "/Login.jsp", http.StatusFound)
 		return
 	}
@@ -205,11 +224,11 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		link := menuLink.FindStringSubmatch(control)[1]
 		for name, l := range web.Screens {
 			if l == link {
-				s.render(w, key, name, "", nil)
+				s.render(w, key, name, ses.message, nil)
 				return
 			}
 		}
-		s.render(w, key, "Inicio", "", nil)
+		s.render(w, key, "Inicio", ses.message, nil)
 	case control == web.Searches[screen].Control:
 		var filters []string
 		for _, f := range s.shapes[screen].Forms {
@@ -219,22 +238,29 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		var rows [][]string
+		ses.rows, ses.page = nil, 0
 		for _, row := range s.Rows[screen] {
 			if all(filters, func(f string) bool { return strings.Contains(strings.ToLower(strings.Join(row, "\x00")), f) }) {
-				rows = append(rows, row)
+				ses.rows = append(ses.rows, row)
 			}
 		}
-		msg := ""
-		if len(rows) == 0 {
-			msg = "Não foram encontrados registos."
+		if len(ses.rows) == 0 {
+			ses.message = "A pesquisa efectuada não obteve registos."
 		}
-		s.render(w, key, screen, msg, rows)
+		if screen == "Ações de Formação" && s.Cut > 0 && len(ses.rows) > s.Cut {
+			ses.rows = ses.rows[:s.Cut]
+			ses.message = "Não estão visiveis todos os resultados. Se não encontrar a Ação, redefina os critérios de pesquisa."
+		}
+		s.render(w, key, screen, ses.message, ses)
+	case control == "form1:table1:_tableActionsBottom:_paginationNextButton" && ses.rows != nil:
+		ses.page++
+		s.render(w, key, screen, ses.message, ses)
 	case control == "form_excel:ihUpload" && file != nil:
 		s.imports = append(s.imports, Import{screen, file.name, file.data})
-		s.render(w, key, screen, "Ficheiro importado.", nil)
+		ses.message = "Ficheiro importado."
+		s.render(w, key, screen, ses.message, nil)
 	default:
-		s.render(w, key, screen, "", nil)
+		s.render(w, key, screen, ses.message, nil)
 	}
 }
 
@@ -305,9 +331,11 @@ type tableView struct {
 	ID      string
 	Columns []web.Column
 	Rows    [][]string
+	First   int  // the first row's index: SIGO counts rows from the first result, not from the page
+	Next    bool // whether there is a next page
 }
 
-var page = template.Must(template.New("page").Parse(`<!doctype html>
+var page = template.Must(template.New("page").Funcs(template.FuncMap{"add": func(a, b int) int { return a + b }}).Parse(`<!doctype html>
 <html lang="pt"><head><meta charset="utf-8"><title>SIGO</title></head><body>
 <div id="Pf_tituloMsg:gridConfirmacao" class="hidden"></div>
 <span id="Pf_tituloMsg:stMsg">{{.Message}}</span>
@@ -320,12 +348,15 @@ var page = template.Must(template.New("page").Parse(`<!doctype html>
 {{else}}<input type="submit" name="{{.ID}}" value="">
 {{end}}{{end}}</form>
 {{end}}{{range .Tables}}{{$t := .}}<table id="{{.ID}}"><tr>{{range .Columns}}<th id="{{$t.ID}}:{{.ID}}:_columnHeader">{{.Header}}</th>{{end}}</tr>
-{{range $i, $row := .Rows}}<tr>{{range $j, $c := $t.Columns}}<td id="{{$t.ID}}:{{$i}}:{{$c.ID}}">{{index $row $j}}</td>{{end}}</tr>
+{{range $i, $row := .Rows}}<tr>{{range $j, $c := $t.Columns}}<td id="{{$t.ID}}:{{add $t.First $i}}:{{$c.ID}}">{{index $row $j}}</td>{{end}}</tr>
 {{end}}</table>
+{{if .Next}}<a id="form1:table1:_tableActionsBottom:_paginationNextButton" href="#" onclick="return hyperlink_submit(this, 'form1', null);">&gt;</a>
+{{else if .Rows}}<span id="form1:table1:_tableActionsBottom:_paginationNextButton" class=" disabled"></span>
+{{end}}
 {{end}}</body></html>
 `))
 
-func (s *SIGO) render(w http.ResponseWriter, key, screen, message string, rows [][]string) {
+func (s *SIGO) render(w http.ResponseWriter, key, screen, message string, results *session) {
 	sh := s.shapes[screen]
 	data := struct {
 		Message string
@@ -363,10 +394,14 @@ func (s *SIGO) render(w http.ResponseWriter, key, screen, message string, rows [
 	}
 	for _, t := range sh.Tables {
 		tv := tableView{ID: t.ID, Columns: t.Columns}
-		if t.ID == web.Searches[screen].Table {
-			for _, r := range rows {
+		if results != nil && t.ID == web.Searches[screen].Table {
+			from := min(results.page*s.PageSize, len(results.rows))
+			to := min(from+s.PageSize, len(results.rows))
+			tv.First = from
+			for _, r := range results.rows[from:to] {
 				tv.Rows = append(tv.Rows, append(r, make([]string, max(0, len(t.Columns)-len(r)))...)[:len(t.Columns)])
 			}
+			tv.Next = to < len(results.rows)
 		}
 		data.Tables = append(data.Tables, tv)
 	}

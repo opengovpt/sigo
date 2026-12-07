@@ -224,7 +224,15 @@ func Parse(r io.Reader, at *url.URL) (*Page, error) {
 	}
 	for _, g := range order {
 		t := tables[g]
-		for row := 0; ; row++ {
+		// A row's index counts from the first result, not from the page: page 2 may start at 11.
+		var rows []int
+		for k := range cells {
+			if k.group == g && !slices.Contains(rows, k.row) {
+				rows = append(rows, k.row)
+			}
+		}
+		slices.Sort(rows)
+		for _, row := range rows {
 			var r []string
 			found := false
 			for _, c := range t.Columns {
@@ -232,10 +240,9 @@ func Parse(r io.Reader, at *url.URL) (*Page, error) {
 				found = found || ok
 				r = append(r, v)
 			}
-			if !found {
-				break
+			if found {
+				t.Rows = append(t.Rows, r)
 			}
-			t.Rows = append(t.Rows, r)
 		}
 		p.Tables = append(p.Tables, t)
 	}
@@ -278,6 +285,20 @@ func (p *Page) Table(id string) *Table {
 func (p *Page) SignedIn() bool {
 	_, _, ok := p.Find("Pf_header:linkSair")
 	return ok
+}
+
+// multipart reports whether a browser posts the form as multipart/form-data: when it says so, or when it
+// has a file field, which SIGO's script upload_setEncodingType turns it into on loading.
+func (f *Form) multipart() bool {
+	if strings.HasPrefix(f.Enctype, "multipart/") {
+		return true
+	}
+	for _, x := range f.Fields {
+		if x.Type == "file" {
+			return true
+		}
+	}
+	return false
 }
 
 // Field returns the form's field with the name.

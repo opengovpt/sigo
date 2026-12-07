@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http/httptest"
 	"regexp"
@@ -40,22 +41,26 @@ func setup(t *testing.T) (*fake.SIGO, *web.Client, *bytes.Buffer) {
 func TestSearchesReadTheirTables(t *testing.T) {
 	f, c, log := setup(t)
 	ctx := context.Background()
-	tb, _, err := c.Search(ctx, "Módulos", nil)
+	r, err := c.Search(ctx, "Módulos", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tb.Rows) != 2 || tb.Columns[0].Header != "Código" || tb.Rows[1][0] != "UFCD02" {
-		t.Fatalf("modules: %+v", tb)
+	if len(r.Rows) != 2 || r.Columns[0].Header != "Código" || r.Rows[1][0] != "UFCD02" || r.Message != "" || r.Partial {
+		t.Fatalf("modules: %+v", r)
 	}
-	tb, _, err = c.Search(ctx, "Formandos e Inscrições", map[string]string{"form1:tfNif": "123456789"})
-	if err != nil || len(tb.Rows) != 1 {
-		t.Fatalf("a trainee by NIF: %v %+v", err, tb)
+	r, err = c.Search(ctx, "Formandos e Inscrições", map[string]string{"form1:tfNif": "123456789"})
+	if err != nil || len(r.Rows) != 1 {
+		t.Fatalf("a trainee by NIF: %v %+v", err, r)
 	}
-	tb, msg, err := c.Search(ctx, "Formandos e Inscrições", map[string]string{"form1:tfNif": "999999990"})
-	if err != nil || len(tb.Rows) != 0 || msg == "" {
-		t.Fatalf("no trainee: %v %+v %q", err, tb, msg)
+	r, err = c.Search(ctx, "Formandos e Inscrições", map[string]string{"form1:tfNif": "999999990"})
+	if err != nil || len(r.Rows) != 0 || r.Message == "" {
+		t.Fatalf("no trainee: %v %+v", err, r)
 	}
-	if _, _, err := c.Search(ctx, "Módulos", map[string]string{"form1:tfNaoExiste": "x"}); err == nil {
+	// SIGO keeps showing its last message; sigod reports it only when it is new.
+	if r, err = c.Search(ctx, "Módulos", nil); err != nil || r.Message != "" {
+		t.Fatalf("an old message reported again: %v %q", err, r.Message)
+	}
+	if _, err := c.Search(ctx, "Módulos", map[string]string{"form1:tfNaoExiste": "x"}); err == nil {
 		t.Error("a filter SIGO's screen does not have was sent")
 	}
 	if err := c.SignOut(ctx); err != nil {
@@ -74,14 +79,39 @@ func TestSearchesReadTheirTables(t *testing.T) {
 	}
 }
 
+func TestSearchesReadEveryPage(t *testing.T) {
+	f, c, _ := setup(t)
+	ctx := context.Background()
+	for i := range 250 {
+		f.Rows["Cursos"] = append(f.Rows["Cursos"], []string{fmt.Sprintf("C%03d", i), "Curso", "345", "1", "07:00", "0", "Sim", "Sim"})
+		f.Rows["Ações de Formação"] = append(f.Rows["Ações de Formação"], []string{fmt.Sprintf("A%03d", i)})
+	}
+	r, err := c.Search(ctx, "Cursos", nil)
+	if err != nil || len(r.Rows) != 250 || r.Rows[249][0] != "C249" || r.Partial {
+		t.Fatalf("courses: %v, %d rows, partial %v", err, len(r.Rows), r.Partial)
+	}
+	r, err = c.Search(ctx, "Ações de Formação", nil)
+	if err != nil || len(r.Rows) != 110 || !r.Partial || r.Message == "" {
+		t.Fatalf("actions: %v, %d rows, partial %v, %q", err, len(r.Rows), r.Partial, r.Message)
+	}
+	r, err = c.Search(ctx, "Cursos", nil)
+	if err != nil || r.Partial {
+		t.Fatalf("the actions' cut message, still showing, made the courses partial: %v", err)
+	}
+	r, err = c.Search(ctx, "Ações de Formação", map[string]string{"form1:tfCodAdministrativo": "A007"})
+	if err != nil || len(r.Rows) != 1 || !r.Partial {
+		t.Fatalf("SIGO still shows the cut message, so a narrower search errs towards partial: %v %+v", err, r)
+	}
+}
+
 func TestSignsInAgainWhenSIGOEndsTheSession(t *testing.T) {
 	f, c, _ := setup(t)
 	ctx := context.Background()
-	if _, _, err := c.Search(ctx, "Módulos", nil); err != nil {
+	if _, err := c.Search(ctx, "Módulos", nil); err != nil {
 		t.Fatal(err)
 	}
 	f.EndSessions()
-	if _, _, err := c.Search(ctx, "Cursos", nil); err != nil {
+	if _, err := c.Search(ctx, "Cursos", nil); err != nil {
 		t.Fatal(err)
 	}
 	n := 0
@@ -100,7 +130,7 @@ func TestAWrongPasswordIsReportedWithoutIt(t *testing.T) {
 	srv := httptest.NewServer(f)
 	defer srv.Close()
 	c, _ := web.New(srv.URL, user, "uma-senha-errada", nil)
-	_, _, err := c.Search(context.Background(), "Módulos", nil)
+	_, err := c.Search(context.Background(), "Módulos", nil)
 	if !errors.Is(err, web.ErrSignIn) || strings.Contains(err.Error(), "uma-senha-errada") {
 		t.Fatalf("got %v", err)
 	}
