@@ -24,8 +24,8 @@ func setup(t *testing.T) (*fake.SIGO, *web.Client, *bytes.Buffer) {
 		t.Fatal(err)
 	}
 	f.Rows["Módulos"] = [][]string{
-		{"UFCD01", "Deveres de identificação", "345", "Quantitativa", "07:00", "Sim"},
-		{"UFCD02", "Comunicação de operações", "345", "Quantitativa", "03:30", "Não"},
+		{"UFCD01", "Deveres de identificação", "345", "Quantitativa", "7:00", "true"},
+		{"UFCD02", "Comunicação de operações", "345", "Quantitativa", "3:30", "false"},
 	}
 	f.Rows["Formandos e Inscrições"] = [][]string{{"1000001", "123456789", "Ana Exemplo Teste", "00000000", "14-03-1990"}}
 	srv := httptest.NewServer(f)
@@ -45,7 +45,7 @@ func TestSearchesReadTheirTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Rows) != 2 || r.Columns[0].Header != "Código" || r.Rows[1][0] != "UFCD02" || r.Message != "" || r.Partial {
+	if len(r.Rows) != 2 || r.Columns[0].Header != "Código" || r.Rows[1][0] != "UFCD02" || r.Rows[0][5] != "true" || r.Rows[1][5] != "false" || r.Message != "" || r.Partial {
 		t.Fatalf("modules: %+v", r)
 	}
 	r, err = c.Search(ctx, "Formandos e Inscrições", map[string]string{"form1:tfNif": "123456789"})

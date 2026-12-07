@@ -208,7 +208,7 @@ func Parse(r io.Reader, at *url.URL) (*Page, error) {
 				row, _ := strconv.Atoi(m[2])
 				k := cell{m[1], row, m[3]}
 				if _, seen := cells[k]; !seen {
-					cells[k] = text(n)
+					cells[k] = cellText(n)
 				}
 			}
 		}
@@ -327,6 +327,35 @@ func has(n *html.Node, key string) bool {
 		}
 	}
 	return false
+}
+
+// cellText is a table cell's text or, for a cell that shows a checkbox (SIGO's yes or no), "true" or "false".
+func cellText(n *html.Node) string {
+	if t := text(n); t != "" {
+		return t
+	}
+	var box *html.Node
+	var find func(*html.Node)
+	find = func(c *html.Node) {
+		if box != nil {
+			return
+		}
+		if c.Type == html.ElementNode && c.Data == "input" && strings.EqualFold(attr(c, "type"), "checkbox") {
+			box = c
+			return
+		}
+		for x := c.FirstChild; x != nil; x = x.NextSibling {
+			find(x)
+		}
+	}
+	find(n)
+	if box == nil {
+		return ""
+	}
+	if has(box, "checked") {
+		return "true"
+	}
+	return "false"
 }
 
 // text is the node's text, its white space collapsed.

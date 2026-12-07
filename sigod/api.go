@@ -1,0 +1,224 @@
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"reflect"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/septagon-oss/sigo/sigod/internal/web"
+)
+
+const version = "0.1.0"
+
+// service is sigod's API. Each operation is an HTTP endpoint, described in the OpenAPI document generated from
+// this code and, unless it changes SIGO, an MCP tool with the same input. Two tokens open it: the reader's
+// reads and prepares imports; the approver's, a person's, also confirms them. MCP takes only the reader's.
+type service struct {
+	sigo             *web.Client
+	imports          *previews
+	reader, approver string
+	api              huma.API
+	mcp              *mcp.Server
+	log              *slog.Logger
+}
+
+func newService(sigo *web.Client, reader, approver string, log *slog.Logger) (*service, http.Handler) {
+	mux := http.NewServeMux()
+	config := huma.DefaultConfig("sigod", version)
+	config.Info.Description = "SIGO's work for one training entity, as an API. Reads answer at once. " +
+		"An import answers with a preview, and is sent to SIGO, through SIGO's own Excel import, only when a person confirms it."
+	config.Info.License = &huma.License{Name: "Apache-2.0", URL: "https://www.apache.org/licenses/LICENSE-2.0"}
+	config.DocsPath, config.SchemasPath, config.CreateHooks = "", "", nil
+	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"bearer": {Type: "http", Scheme: "bearer", Description: "The reader's token, or the approver's to confirm an import."},
+	}
+	config.Security = []map[string][]string{{"bearer": {}}}
+	s := &service{sigo: sigo, imports: newPreviews(), reader: reader, approver: approver, log: log,
+		api: humago.New(mux, config), mcp: mcp.NewServer(&mcp.Implementation{Name: "sigod", Version: version}, nil)}
+	s.api.UseMiddleware(s.authorize)
+	s.reads()
+	s.importOps()
+	mux.Handle("/mcp", s.mcpOnly(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp },
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})))
+	return s, s.logRequests(mux)
+}
+
+func same(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
+
+func bearer(h string) string {
+	t, ok := strings.CutPrefix(h, "Bearer ")
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(t)
+}
+
+// approve marks an operation that changes SIGO: it takes the approver's token, and is no MCP tool.
+const approve = "approve"
+
+func (s *service) authorize(ctx huma.Context, next func(huma.Context)) {
+	t := bearer(ctx.Header("Authorization"))
+	needs, _ := ctx.Operation().Metadata[approve].(bool)
+	switch {
+	case same(t, s.approver):
+		next(ctx)
+	case same(t, s.reader) && !needs:
+		next(ctx)
+	case same(t, s.reader):
+		huma.WriteErr(s.api, ctx, http.StatusForbidden, "only a person with the approver's token confirms an import")
+	default:
+		ctx.SetHeader("WWW-Authenticate", "Bearer")
+		huma.WriteErr(s.api, ctx, http.StatusUnauthorized, "a token is needed")
+	}
+}
+
+// mcpOnly opens MCP to the reader's token only: the approver's belongs to a person, not to an AI.
+func (s *service) mcpOnly(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch t := bearer(r.Header.Get("Authorization")); {
+		case same(t, s.reader):
+			h.ServeHTTP(w, r)
+		case same(t, s.approver):
+			http.Error(w, "MCP takes the reader's token: the approver's is a person's, to confirm imports", http.StatusForbidden)
+		default:
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, "a token is needed", http.StatusUnauthorized)
+		}
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
+
+// logRequests logs each request's method, path and status: never its query, body or headers, which hold
+// people's data and tokens.
+func (s *service) logRequests(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{w, http.StatusOK}
+		h.ServeHTTP(sw, r)
+		s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
+	})
+}
+
+// add registers an operation as an HTTP endpoint and, when tool is not empty, as an MCP tool whose input is
+// the operation's query parameters, or its body.
+func add[I, O any](s *service, op huma.Operation, tool string, run func(context.Context, *I) (*O, error)) {
+	huma.Register(s.api, op, func(ctx context.Context, in *I) (*O, error) {
+		out, err := run(ctx, in)
+		return out, s.httpError(err)
+	})
+	if tool == "" {
+		return
+	}
+	t := reflect.TypeFor[I]()
+	body, hasBody := t.FieldByName("Body")
+	if hasBody {
+		t = body.Type
+	}
+	schema := inline(s.api.OpenAPI().Components.Schemas, t)
+	s.mcp.AddTool(&mcp.Tool{Name: tool, Title: op.Summary, Description: op.Description, InputSchema: schema,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: op.Method == http.MethodGet, OpenWorldHint: new(true)}},
+		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+			in := new(I)
+			target := any(in)
+			if hasBody {
+				target = reflect.ValueOf(in).Elem().FieldByName("Body").Addr().Interface()
+			}
+			if args := req.Params.Arguments; len(args) > 0 && string(args) != "null" {
+				if err := json.Unmarshal(args, target); err != nil {
+					return toolError(huma.Error400BadRequest("the arguments do not fit the tool's input: " + err.Error())), nil
+				}
+			}
+			out, err := run(ctx, in)
+			if err != nil {
+				return toolError(s.httpError(err)), nil
+			}
+			b := reflect.ValueOf(out).Elem().FieldByName("Body").Interface()
+			j, err := json.Marshal(b)
+			if err != nil {
+				return nil, err
+			}
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(j)}}, StructuredContent: json.RawMessage(j)}, nil
+		})
+}
+
+func toolError(err error) *mcp.CallToolResult {
+	text := err.Error()
+	var m *huma.ErrorModel
+	if errors.As(err, &m) {
+		if b, e := json.Marshal(m); e == nil {
+			text = string(b)
+		}
+	}
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: text}}}
+}
+
+// httpError turns SIGO's failures into 502s; errors already carrying a status pass through.
+func (s *service) httpError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var se huma.StatusError
+	if errors.As(err, &se) {
+		return err
+	}
+	if errors.Is(err, web.ErrRefused) {
+		s.log.Error("sigod refused its own request", "err", err.Error())
+		return huma.Error500InternalServerError("sigod refused to send a request to SIGO; this is a bug")
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return huma.Error504GatewayTimeout("SIGO did not answer in time")
+	}
+	return huma.Error502BadGateway(fmt.Sprintf("SIGO: %v", err))
+}
+
+// inline is the JSON Schema of t with every reference written out, as MCP clients need it.
+func inline(reg huma.Registry, t reflect.Type) map[string]any {
+	var m map[string]any
+	b, _ := json.Marshal(reg.Schema(t, false, t.Name()))
+	json.Unmarshal(b, &m)
+	defs := reg.Map()
+	var walk func(any, int) any
+	walk = func(v any, depth int) any {
+		switch x := v.(type) {
+		case map[string]any:
+			if ref, ok := x["$ref"].(string); ok && depth < 12 {
+				if d, ok := defs[strings.TrimPrefix(ref, "#/components/schemas/")]; ok {
+					var dm map[string]any
+					b, _ := json.Marshal(d)
+					json.Unmarshal(b, &dm)
+					return walk(dm, depth+1)
+				}
+			}
+			for k, e := range x {
+				x[k] = walk(e, depth)
+			}
+			return x
+		case []any:
+			for i, e := range x {
+				x[i] = walk(e, depth)
+			}
+			return x
+		}
+		return v
+	}
+	walk(m, 0)
+	delete(m, "$schema")
+	return m
+}

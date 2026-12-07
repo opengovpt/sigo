@@ -1,11 +1,26 @@
 package sigo
 
+import (
+	"slices"
+	"strings"
+)
+
 // AreaName returns the name of a CNAEF education and training area, the
 // three-digit code SIGO asks for when an action is created. The list is the
 // annex to Portaria 256/2005, spelled as published.
 func AreaName(code string) (string, bool) {
 	name, ok := areas[code]
 	return name, ok
+}
+
+// Areas returns the CNAEF areas, ordered by code.
+func Areas() []Code {
+	out := make([]Code, 0, len(areas))
+	for c, n := range areas {
+		out = append(out, Code{c, n})
+	}
+	slices.SortFunc(out, func(a, b Code) int { return strings.Compare(a.Code, b.Code) })
+	return out
 }
 
 const nc = " — programas não classificados noutra área de formação"

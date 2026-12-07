@@ -348,7 +348,7 @@ var page = template.Must(template.New("page").Funcs(template.FuncMap{"add": func
 {{else}}<input type="submit" name="{{.ID}}" value="">
 {{end}}{{end}}</form>
 {{end}}{{range .Tables}}{{$t := .}}<table id="{{.ID}}"><tr>{{range .Columns}}<th id="{{$t.ID}}:{{.ID}}:_columnHeader">{{.Header}}</th>{{end}}</tr>
-{{range $i, $row := .Rows}}<tr>{{range $j, $c := $t.Columns}}<td id="{{$t.ID}}:{{add $t.First $i}}:{{$c.ID}}">{{index $row $j}}</td>{{end}}</tr>
+{{range $i, $row := .Rows}}<tr>{{range $j, $c := $t.Columns}}<td id="{{$t.ID}}:{{add $t.First $i}}:{{$c.ID}}">{{with index $row $j}}{{if eq . "true"}}<span class="CbSpnDis"><input type="checkbox" checked="checked" value="true" disabled="disabled"></span>{{else if eq . "false"}}<span class="CbSpnDis"><input type="checkbox" value="true" disabled="disabled"></span>{{else}}{{.}}{{end}}{{end}}</td>{{end}}</tr>
 {{end}}</table>
 {{if .Next}}<a id="form1:table1:_tableActionsBottom:_paginationNextButton" href="#" onclick="return hyperlink_submit(this, 'form1', null);">&gt;</a>
 {{else if .Rows}}<span id="form1:table1:_tableActionsBottom:_paginationNextButton" class=" disabled"></span>
