@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/septagon-oss/sigo/internal/xlsx"
+	"github.com/opengovpt/sigo/internal/xlsx"
 )
 
 // ImportModule is a row of the Módulos import (Tipo Linha CMOFP): a module of the entity's own courses.

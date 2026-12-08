@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/septagon-oss/sigo/internal/xlsx"
+	"github.com/opengovpt/sigo/internal/xlsx"
 )
 
 func read(t *testing.T, b []byte) map[string][][]string {

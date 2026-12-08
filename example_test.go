@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/septagon-oss/sigo"
+	"github.com/opengovpt/sigo"
 )
 
 // Every problem is reported at once, and nothing is written.

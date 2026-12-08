@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/septagon-oss/sigo/internal/xlsx"
+	"github.com/opengovpt/sigo/internal/xlsx"
 )
 
 type code struct{ code, name string }

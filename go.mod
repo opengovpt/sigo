@@ -1,3 +1,3 @@
-module github.com/septagon-oss/sigo
+module github.com/opengovpt/sigo
 
 go 1.22
