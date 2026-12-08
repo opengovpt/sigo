@@ -189,6 +189,11 @@ func TestSIGOsRedirectKeepsTheClickButOnlyAtSIGO(t *testing.T) {
 	if n := rec.hits["POST /loop.jsp"]; n != 1 {
 		t.Errorf("the looping click reached /loop.jsp %d times, want once", n)
 	}
+	// A GET changes nothing, and SIGO answers a search with a redirect to a GET of the same page; a GET loop
+	// ends after five redirects.
+	if _, err := c.hc.Get(c.base.ResolveReference(&url.URL{Path: "/loop.jsp"}).String()); err == nil {
+		t.Error("a GET loop did not end")
+	}
 	away := *form1
 	away.Action = strings.Replace(form1.Action, "/areareservada/faces/x.jsp", "/away.jsp", 1)
 	_, err = c.click(ctx, &away, search, nil, nil)
@@ -212,7 +217,21 @@ func TestAFileLeavesOnlyAsTheImportAPersonConfirmed(t *testing.T) {
 	if rec.count() != before {
 		t.Fatal("Gravar without a file reached the server")
 	}
-	if _, err := c.send(ctx, fx, gravar, nil, &attachment{"form_excel:fileUploadExcel", "m.xlsx", []byte("PK file")}); err != nil {
+	if _, err := c.send(ctx, fx, gravar, nil, &attachment{"form_excel:fileUploadExcel", "m.xlsx", []byte("PK file"), sha256.Sum256([]byte("PK changed"))}); !errors.Is(err, ErrRefused) {
+		t.Fatalf("a file whose bytes are not the ones confirmed: %v", err)
+	}
+	if rec.count() != before {
+		t.Fatal("a changed file reached the server")
+	}
+	tpl := Control{ID: template, Kind: "link"}
+	fx.Controls = append(fx.Controls, tpl)
+	if _, err := c.send(ctx, fx, tpl, nil, &attachment{"form_excel:fileUploadExcel", "m.xlsx", []byte("PK file"), sha256.Sum256([]byte("PK file"))}); !errors.Is(err, ErrRefused) {
+		t.Fatalf("a confirmed file with a read click: %v", err)
+	}
+	if rec.count() != before {
+		t.Fatal("a file went out with a read click")
+	}
+	if _, err := c.send(ctx, fx, gravar, nil, &attachment{"form_excel:fileUploadExcel", "m.xlsx", []byte("PK file"), sha256.Sum256([]byte("PK file"))}); err != nil {
 		t.Fatalf("the confirmed import: %v", err)
 	}
 	if last := rec.seen[len(rec.seen)-1]; !strings.Contains(last, "PK file") || !strings.HasPrefix(last, "POST /x.jsp") {

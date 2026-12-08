@@ -155,7 +155,8 @@ func WriteText(w io.Writer, entries []Entry) error {
 	return tw.Flush()
 }
 
-func formatDate(t time.Time) string { return t.Format("02/01/2006") }
+// formatDate writes a day as SIGO's screens take it, 2006/01/02.
+func formatDate(t time.Time) string { return t.Format("2006/01/02") }
 
 func formatHours(h float64) string {
 	return strings.Replace(strconv.FormatFloat(h, 'f', -1, 64), ".", ",", 1) + " h"

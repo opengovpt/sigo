@@ -226,13 +226,13 @@ func (s *service) reads() {
 		Description: "The people SIGO's screen Formandos e Inscrições finds by SIGO number, NIF, document or name: " +
 			"one of these is needed. An empty list means SIGO does not know the person as the entity's trainee."},
 		"sigo_find_trainees", func(ctx context.Context, in *traineesIn) (*traineesOut, error) {
-			if in.SIGO+in.NIF+in.Document+in.Name == "" {
-				return nil, huma.Error400BadRequest("name a person: sigo, nif, document or name")
-			}
 			f, err := filters(map[string]string{"form1:tfSigo": in.SIGO, "form1:tfNif": in.NIF, "form1:tfNDocumento": in.Document, "form1:tfNome": in.Name},
 				map[string]string{"form1:dtNascimento": in.BirthDate})
 			if err != nil {
 				return nil, err
+			}
+			if !anyOf(f, "form1:tfSigo", "form1:tfNif", "form1:tfNDocumento", "form1:tfNome") {
+				return nil, huma.Error400BadRequest("name a person: sigo, nif, document or name")
 			}
 			r, err := s.search(ctx, "Formandos e Inscrições", f, "tableColumn9", "tableColumn6", "tableColumn2", "tableColumn4", "tableColumn5")
 			if err != nil {
@@ -250,13 +250,13 @@ func (s *service) reads() {
 		Description: "The enrolments SIGO's screen Gestão de Inscrições finds by person, action or enrolment dates: " +
 			"one of sigo, document, name or action is needed."},
 		"sigo_find_enrolments", func(ctx context.Context, in *enrolmentsIn) (*enrolmentsOut, error) {
-			if in.SIGO+in.Document+in.Name+in.Action == "" {
-				return nil, huma.Error400BadRequest("name a person or an action: sigo, document, name or action")
-			}
 			f, err := filters(map[string]string{"form1:tfNrSigo": in.SIGO, "form1:tfNDocumentoIdent": in.Document, "form1:tfNome": in.Name, "form1:tfCodAdmin": in.Action},
 				map[string]string{"form1:dtIniInscricao": in.From, "form1:dtFimInscricao": in.To})
 			if err != nil {
 				return nil, err
+			}
+			if !anyOf(f, "form1:tfNrSigo", "form1:tfNDocumentoIdent", "form1:tfNome", "form1:tfCodAdmin") {
+				return nil, huma.Error400BadRequest("name a person or an action: sigo, document, name or action")
 			}
 			r, err := s.search(ctx, "Gestão de Inscrições", f, "tableColumn1", "tableColumn3", "tableColumn9", "tableColumn2", "tableColumn4", "tableColumn45", "tableColumn5", "tableColumn7")
 			if err != nil {
@@ -332,11 +332,21 @@ func filters(text, dates map[string]string) (map[string]string, error) {
 		}
 		t, err := time.Parse(time.DateOnly, v)
 		if err != nil {
-			return nil, huma.Error400BadRequest(fmt.Sprintf("%q is not a day written 2006-01-02", v))
+			return nil, huma.Error400BadRequest("a date is not a day written 2006-01-02")
 		}
 		out[k] = t.Format("2006/01/02")
 	}
 	return out, nil
+}
+
+// anyOf is whether the filters hold any of these fields, once blanks are left out.
+func anyOf(f map[string]string, fields ...string) bool {
+	for _, k := range fields {
+		if f[k] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 var slashDay = regexp.MustCompile(`^\d{4}/\d{2}/\d{2}$`)

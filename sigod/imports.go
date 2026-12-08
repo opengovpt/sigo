@@ -43,6 +43,9 @@ type Answer struct {
 	FileName string `json:"fileName,omitempty"`
 }
 
+// importTimeout is how long sigod gives SIGO to take an import.
+const importTimeout = 5 * time.Minute
+
 // kinds are the four imports, with the screen that takes each.
 var kinds = map[string]struct{ screen, file string }{
 	"modules":  {"Módulos", "modulos.xlsx"},
@@ -311,10 +314,12 @@ func (s *service) importOps() {
 				return nil, err
 			}
 			// The import runs to its end even if the caller goes away, so that its outcome is known.
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), importTimeout)
 			defer cancel()
 			s.log.Info("sending an import a person confirmed", "kind", p.Kind, "rows", p.Rows, "sha256", p.SHA256)
-			a, err := s.sigo.Import(ctx, p.Screen, kinds[p.Kind].file, p.file)
+			var confirmed [sha256.Size]byte
+			hex.Decode(confirmed[:], []byte(p.SHA256))
+			a, err := s.sigo.Import(ctx, p.Screen, kinds[p.Kind].file, p.file, confirmed)
 			var ans *Answer
 			if err == nil {
 				ans = &Answer{a.Message, a.Question, a.File, a.FileName}

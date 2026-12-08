@@ -291,7 +291,7 @@ func (c *checker) in(field, v string, list []Code, required bool) bool {
 		return !required
 	}
 	if _, ok := Find(list, v); !ok {
-		c.add(field, "%q is not in SIGO's list", v)
+		c.add(field, "is not in SIGO's list")
 		return false
 	}
 	return true
@@ -302,7 +302,7 @@ func (c *checker) area(field, v string) {
 		return
 	}
 	if _, ok := AreaName(fmt.Sprintf("%03s", trimArea(v))); !ok {
-		c.add(field, "%q is not a CNAEF area", v)
+		c.add(field, "is not a CNAEF area")
 	}
 }
 
@@ -327,7 +327,7 @@ func (c *checker) address(f string, required bool, postal, street, locality stri
 		return "", ""
 	}
 	if c.text(f+"PostalCode", postal) && !ValidPostalCode(postal) {
-		c.add(f+"PostalCode", "%q is not a postal code 0000-000", postal)
+		c.add(f+"PostalCode", "is not a postal code 0000-000")
 	}
 	c.text(f+"Street", street)
 	c.text(f+"Locality", locality)

@@ -105,17 +105,27 @@ func serve(ctx context.Context, log *slog.Logger, args []string) error {
 	return listen(ctx, log, *addr, h, func() { c.SignOut(context.Background()) })
 }
 
+// listen serves h until ctx ends. It then waits for the requests that are running, as an import a person
+// confirmed must reach its end to be known, and calls stop, which signs out of SIGO.
 func listen(ctx context.Context, log *slog.Logger, addr string, h http.Handler, stop func()) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
+	return serveOn(ctx, log, ln, h, stop)
+}
+
+func serveOn(ctx context.Context, log *slog.Logger, ln net.Listener, h http.Handler, stop func()) error {
 	srv := &http.Server{Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		<-ctx.Done()
-		shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shut, cancel := context.WithTimeout(context.Background(), importTimeout+time.Minute)
 		defer cancel()
-		srv.Shutdown(shut)
+		if err := srv.Shutdown(shut); err != nil {
+			log.Error("stopped before every request ended", "err", err.Error())
+		}
 		if stop != nil {
 			stop()
 		}
@@ -124,6 +134,7 @@ func listen(ctx context.Context, log *slog.Logger, addr string, h http.Handler, 
 	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
+	<-done
 	return nil
 }
 

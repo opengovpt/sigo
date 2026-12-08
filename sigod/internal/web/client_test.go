@@ -3,9 +3,11 @@ package web_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -142,7 +144,7 @@ func TestAWrongPasswordIsReportedWithoutIt(t *testing.T) {
 
 func TestImportSendsTheFileThroughGravar(t *testing.T) {
 	f, c, _ := setup(t)
-	ans, err := c.Import(context.Background(), "Módulos", "modulos.xlsx", []byte("PK conteúdo"))
+	ans, err := c.Import(context.Background(), "Módulos", "modulos.xlsx", []byte("PK conteúdo"), sha256.Sum256([]byte("PK conteúdo")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,5 +174,23 @@ func TestTheFakeIsBuiltFromTheRecordedScreens(t *testing.T) {
 		if !found {
 			t.Errorf("%s: the recorded screen has no %s", screen, s.Control)
 		}
+	}
+}
+
+// SIGO took an import only if it shows the import screen again, signed in: here its session ends as Gravar
+// arrives, and the import must not count as sent.
+func TestAnImportIsNotSentUnlessSIGOShowsItsScreenAgain(t *testing.T) {
+	f, _, _ := setup(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+			f.EndSessions()
+		}
+		f.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	c, _ := web.New(srv.URL, user, password, nil)
+	_, err := c.Import(context.Background(), "Módulos", "modulos.xlsx", []byte("PK conteúdo"), sha256.Sum256([]byte("PK conteúdo")))
+	if err == nil || len(f.Imports()) != 0 {
+		t.Fatalf("got %v, with %d imports", err, len(f.Imports()))
 	}
 }

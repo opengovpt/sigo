@@ -207,8 +207,12 @@ type Answer struct {
 
 // Import sends an import file through the screen's import box, as a person does by choosing the file and
 // clicking Gravar, and returns SIGO's answer. It is the one change sigod makes in SIGO: sigod's API calls it
-// only for an import a person confirmed.
-func (c *Client) Import(ctx context.Context, screen, filename string, data []byte) (Answer, error) {
+// only for an import a person confirmed, and confirmed is the SHA-256 of the file that person saw. The file
+// leaves only if its bytes have that sum.
+//
+// SIGO took the file only if it shows the import screen again. Any other answer, such as its sign-in page
+// when its session ended, is an error, as sigod cannot tell whether SIGO took the file: a person looks.
+func (c *Client) Import(ctx context.Context, screen, filename string, data []byte, confirmed [sha256.Size]byte) (Answer, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p, err := c.open(ctx, screen)
@@ -229,7 +233,7 @@ func (c *Client) Import(ctx context.Context, screen, filename string, data []byt
 		return Answer{}, fmt.Errorf("SIGO's %s import box has no file field", screen)
 	}
 	before := p.Message
-	res, err := c.send(ctx, f, ctl, nil, &attachment{field, filename, data})
+	res, err := c.send(ctx, f, ctl, nil, &attachment{field, filename, data, confirmed})
 	if err != nil {
 		return Answer{}, err
 	}
@@ -237,6 +241,9 @@ func (c *Client) Import(ctx context.Context, screen, filename string, data []byt
 		return Answer{File: res.file, FileName: res.name}, nil
 	}
 	c.page = res.page
+	if _, _, ok := res.page.Find(write); !ok {
+		return Answer{}, fmt.Errorf("after Gravar, SIGO did not show %s's import box again (its session may have ended), so sigod cannot tell whether it took the file: look in SIGO", screen)
+	}
 	a := Answer{Question: res.page.Question}
 	if res.page.Message != before {
 		a.Message = res.page.Message
@@ -370,9 +377,11 @@ func (c *Client) click(ctx context.Context, f *Form, ctl Control, filters map[st
 	return res.page, nil
 }
 
+// attachment is the file of an import, and the SHA-256 of the file the person confirmed.
 type attachment struct {
 	field, name string
 	data        []byte
+	confirmed   [sha256.Size]byte
 }
 
 // send posts the form as a browser does when the control is clicked: its fields as SIGO rendered them,
@@ -439,7 +448,7 @@ func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[str
 			filename, data := "", []byte(nil)
 			if file != nil && file.field == name {
 				filename, data = file.name, file.data
-				p.file = &upload{name, sha256.Sum256(data)}
+				p.file = &upload{name, file.confirmed}
 			}
 			h := textproto.MIMEHeader{}
 			h.Set("Content-Disposition", mime.FormatMediaType("form-data", map[string]string{"name": name, "filename": filename}))

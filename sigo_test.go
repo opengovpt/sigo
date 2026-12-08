@@ -26,13 +26,13 @@ func action() Action {
 		Enrolments: []Enrolment{
 			{
 				Trainee: Trainee{
-					FullName:     "Ana Maria Costa Pereira",
+					FullName:     "Ana Exemplo Teste",
 					BirthDate:    day(1990, 5, 17),
 					Birthplace:   "Guimarães",
 					IDType:       CC,
 					IDNumber:     "12345678 9 ZY3",
 					IDValidUntil: day(2030, 1, 31),
-					NIF:          "212345672",
+					NIF:          "123456789",
 					PostalCode:   "4700-123",
 					Schooling:    "12.º ano",
 				},
@@ -41,7 +41,7 @@ func action() Action {
 			},
 			{
 				Trainee: Trainee{
-					FullName:     "Rui Pedro dos Santos",
+					FullName:     "Rui Exemplo dos Testes",
 					BirthDate:    day(1985, 11, 2),
 					Birthplace:   "Lisboa",
 					IDType:       Passport,
@@ -139,8 +139,8 @@ func TestValidFullName(t *testing.T) {
 		name string
 		want bool
 	}{
-		{"Ana Maria Costa Pereira", true},
-		{"Rui Pedro dos Santos", true},
+		{"Ana Exemplo Teste", true},
+		{"Rui Exemplo dos Testes", true},
 		{"Joana d'Almeida e Castro", true},
 		{"Ana M. Pereira", false},
 		{"Ana M Pereira", false},
@@ -170,7 +170,7 @@ func TestValidateReportsEveryProblemAtOnce(t *testing.T) {
 	tr := &a.Enrolments[0].Trainee
 	tr.FullName = "Ana M. Pereira"
 	tr.IDNumber = "12345678 9 ZY4"
-	tr.NIF = "212345670"
+	tr.NIF = "123456780"
 	tr.PostalCode = "4700123"
 	a.Enrolments[0].Result.ModuleGrades["Primeiros socorros"] = "15"
 	a.Enrolments[1].Trainee.IDType = ""

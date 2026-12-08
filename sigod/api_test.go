@@ -201,8 +201,10 @@ func TestImportProblemsNameTheirRowsNotTheirValues(t *testing.T) {
 			t.Errorf("no problem at %s: %s", loc, b)
 		}
 	}
-	if strings.Contains(string(b), "123456780") {
-		t.Errorf("the answer repeats the value: %s", b)
+	for _, v := range []string{"123456780", "9999"} {
+		if strings.Contains(string(b), v) {
+			t.Errorf("the answer repeats the value %s: %s", v, b)
+		}
 	}
 	if len(f.Imports()) != 0 {
 		t.Fatal("SIGO received an import")
@@ -229,5 +231,69 @@ func TestTheOpenAPIDocumentIsPublicAndComplete(t *testing.T) {
 	json.Unmarshal(b, &doc)
 	if code != 200 || len(doc.Paths) != 13 || doc.Paths["/v1/imports/{id}/confirm"]["post"].OperationID != "confirm-import" {
 		t.Fatalf("%d, %d paths", code, len(doc.Paths))
+	}
+}
+
+// huma's own checks, the library's and the read filters' never repeat a value, over HTTP or MCP.
+func TestErrorsNeverRepeatWhatWasSent(t *testing.T) {
+	_, api, _ := testAPI(t)
+	row := map[string]any{"name": "Ana Exemplo Teste", "birthDate": "1990-03-14", "sex": "F", "document": "C",
+		"documentNumber": "00000000 0 ZZ4", "nif": "12345678X", "postalCode": "4700123", "nationality": "PT", "origin": "PT"}
+	rows := map[string]any{"rows": []any{row}}
+	code, b := call(t, "POST", api+"/v1/imports/trainees", reader, rows)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(string(b), "body.rows[0].nif") {
+		t.Fatalf("%d %s", code, b)
+	}
+	for _, q := range []string{"nif=12345678X", "name=Ana&birthDate=14/03/1990"} {
+		c, body := call(t, "GET", api+"/v1/trainees?"+q, reader, nil)
+		if c != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %s", q, c, body)
+		}
+		b = append(b, body...)
+	}
+	cs := mcpSession(t, api)
+	for _, tc := range []struct {
+		tool string
+		args any
+	}{{"sigo_prepare_trainees_import", rows}, {"sigo_find_trainees", map[string]any{"nif": "12345678X"}},
+		{"sigo_find_trainees", map[string]any{"name": "Ana", "birthDate": "14/03/1990"}}} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
+		if err != nil || !res.IsError {
+			t.Fatalf("%s: %v %+v", tc.tool, err, res)
+		}
+		b = append(b, res.Content[0].(*mcp.TextContent).Text...)
+	}
+	for _, v := range []string{"12345678X", "4700123", "14/03/1990"} {
+		if strings.Contains(string(b), v) {
+			t.Errorf("an answer repeats %s: %s", v, b)
+		}
+	}
+}
+
+// A filter of spaces is no filter: it would list every trainee or enrolment.
+func TestABlankFilterIsNoFilter(t *testing.T) {
+	f, api, _ := testAPI(t)
+	f.Rows["Gestão de Inscrições"] = [][]string{{"1000001", "Ana Exemplo Teste", "00000000", "10000001", "2027/01/04", "Curso", "Frequência", "Empregado"}}
+	for _, q := range []string{"/v1/trainees?name=%20%20%20", "/v1/trainees?document=%20", "/v1/enrolments?document=%20", "/v1/enrolments?name=%20%20%20"} {
+		if code, b := call(t, "GET", api+q, reader, nil); code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", q, code, b)
+		}
+	}
+	res, err := mcpSession(t, api).CallTool(context.Background(), &mcp.CallToolParams{Name: "sigo_find_trainees", Arguments: map[string]any{"document": " "}})
+	if err != nil || !res.IsError {
+		t.Fatalf("MCP with a blank document: %v %+v", err, res)
+	}
+}
+
+// MCP arguments meet the HTTP request's rules: here, a list longer than the API takes.
+func TestMCPArgumentsMeetTheSameRules(t *testing.T) {
+	_, api, _ := testAPI(t)
+	rows := make([]any, 5001)
+	for i := range rows {
+		rows[i] = map[string]any{"code": "M01", "area": "345", "name": "Deveres", "assessment": "QT", "minutes": 90}
+	}
+	res, err := mcpSession(t, api).CallTool(context.Background(), &mcp.CallToolParams{Name: "sigo_prepare_modules_import", Arguments: map[string]any{"rows": rows}})
+	if err != nil || !res.IsError {
+		t.Fatalf("5001 rows over MCP: %v %+v", err, res != nil && !res.IsError)
 	}
 }

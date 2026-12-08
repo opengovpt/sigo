@@ -30,7 +30,7 @@ func TestCertificateFields(t *testing.T) {
 	if c.Hours != 25 || !c.Completed.Equal(a.End) || c.Place != "Braga" {
 		t.Errorf("hours %v, completed %v, place %q", c.Hours, c.Completed, c.Place)
 	}
-	if c.TraineeName != "Ana Maria Costa Pereira" || c.Birthplace != "Guimarães" || c.IDType != CC {
+	if c.TraineeName != "Ana Exemplo Teste" || c.Birthplace != "Guimarães" || c.IDType != CC {
 		t.Errorf("trainee fields: %+v", c)
 	}
 	want := []Line{{"Riscos profissionais", 12.5, "16"}, {"Equipamentos de proteção", 12.5, "17"}}

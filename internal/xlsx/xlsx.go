@@ -156,12 +156,18 @@ func Read(r io.ReaderAt, size int64) ([]Sheet, error) {
 		}
 		sh := Sheet{Name: s.Name}
 		for _, row := range ws.Rows {
+			if row.R < 1 { // r is optional: such a row follows the one before
+				row.R = len(sh.Rows) + 1
+			}
 			for len(sh.Rows) < row.R {
 				sh.Rows = append(sh.Rows, nil)
 			}
 			cells := &sh.Rows[row.R-1]
 			for _, c := range row.Cells {
 				col := ColumnIndex(c.Ref)
+				if col < 0 { // so is a cell's: it follows the one before
+					col = len(*cells)
+				}
 				v := c.V
 				switch c.T {
 				case "s":

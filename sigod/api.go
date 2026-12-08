@@ -21,6 +21,23 @@ import (
 
 const version = "0.1.0"
 
+// maxBody is the most a request body may hold, over HTTP and over MCP: about 2,500 trainees.
+const maxBody = 1 << 20
+
+// Errors never repeat what was sent: a value may be a person's NIF, name or birth date.
+func init() {
+	newError := huma.NewError
+	huma.NewError = func(status int, msg string, errs ...error) huma.StatusError {
+		for _, e := range errs {
+			var d *huma.ErrorDetail
+			if errors.As(e, &d) {
+				d.Value = nil
+			}
+		}
+		return newError(status, msg, errs...)
+	}
+}
+
 // service is sigod's API. Each operation is an HTTP endpoint, described in the OpenAPI document generated from
 // this code and, unless it changes SIGO, an MCP tool with the same input. Two tokens open it: the reader's
 // reads and prepares imports; the approver's, a person's, also confirms them. MCP takes only the reader's.
@@ -88,6 +105,7 @@ func (s *service) mcpOnly(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch t := bearer(r.Header.Get("Authorization")); {
 		case same(t, s.reader):
+			r.Body = http.MaxBytesReader(w, r.Body, maxBody+64<<10)
 			h.ServeHTTP(w, r)
 		case same(t, s.approver):
 			http.Error(w, "MCP takes the reader's token: the approver's is a person's, to confirm imports", http.StatusForbidden)
@@ -119,6 +137,7 @@ func (s *service) logRequests(h http.Handler) http.Handler {
 // add registers an operation as an HTTP endpoint and, when tool is not empty, as an MCP tool whose input is
 // the operation's query parameters, or its body.
 func add[I, O any](s *service, op huma.Operation, tool string, run func(context.Context, *I) (*O, error)) {
+	op.MaxBodyBytes = maxBody
 	huma.Register(s.api, op, func(ctx context.Context, in *I) (*O, error) {
 		out, err := run(ctx, in)
 		return out, s.httpError(err)
@@ -131,7 +150,9 @@ func add[I, O any](s *service, op huma.Operation, tool string, run func(context.
 	if hasBody {
 		t = body.Type
 	}
-	schema := inline(s.api.OpenAPI().Components.Schemas, t)
+	reg := s.api.OpenAPI().Components.Schemas
+	schema := inline(reg, t)
+	rules := reg.Schema(t, false, t.Name())
 	s.mcp.AddTool(&mcp.Tool{Name: tool, Title: op.Summary, Description: op.Description, InputSchema: schema,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: op.Method == http.MethodGet, OpenWorldHint: new(true)}},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -140,10 +161,22 @@ func add[I, O any](s *service, op huma.Operation, tool string, run func(context.
 			if hasBody {
 				target = reflect.ValueOf(in).Elem().FieldByName("Body").Addr().Interface()
 			}
-			if args := req.Params.Arguments; len(args) > 0 && string(args) != "null" {
-				if err := json.Unmarshal(args, target); err != nil {
-					return toolError(huma.Error400BadRequest("the arguments do not fit the tool's input: " + err.Error())), nil
-				}
+			args := req.Params.Arguments
+			if len(args) == 0 || string(args) == "null" {
+				args = json.RawMessage("{}")
+			}
+			// The arguments meet the same rules as the HTTP request's: lengths, patterns, enums, limits.
+			var raw any
+			if err := json.Unmarshal(args, &raw); err != nil {
+				return toolError(huma.Error400BadRequest("the arguments are not JSON")), nil
+			}
+			res := &huma.ValidateResult{}
+			huma.Validate(reg, rules, huma.NewPathBuffer(make([]byte, 0, 128), 0), huma.ModeWriteToServer, raw, res)
+			if len(res.Errors) > 0 {
+				return toolError(huma.Error422UnprocessableEntity("validation failed", res.Errors...)), nil
+			}
+			if err := json.Unmarshal(args, target); err != nil {
+				return toolError(huma.Error400BadRequest("the arguments do not fit the tool's input")), nil
 			}
 			out, err := run(ctx, in)
 			if err != nil {

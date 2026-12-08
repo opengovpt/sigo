@@ -8,9 +8,11 @@ if [ "${DRY_RUN:-}" = 1 ]; then
 	printf '%s\n' "$msg"
 	exit 0
 fi
-curl -fsS --max-time 30 \
-	--form-string "token=$(cat "$dir/pushover-app")" \
-	--form-string "user=$(cat "$dir/pushover-user")" \
+# The token and the user key reach curl through a pipe, not its command line, which other users can read.
+{
+	printf 'form-string = "token=%s"\n' "$(cat "$dir/pushover-app")"
+	printf 'form-string = "user=%s"\n' "$(cat "$dir/pushover-user")"
+} | curl -fsS --max-time 30 -K - \
 	--form-string "title=sigod check failed" \
 	--form-string "message=${msg:-sigod check failed without output}" \
 	https://api.pushover.net/1/messages.json >/dev/null

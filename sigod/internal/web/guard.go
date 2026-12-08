@@ -170,7 +170,7 @@ func (p *permit) allows(contentType string, b []byte) error {
 	for _, f := range files {
 		switch {
 		case f.filename == "" && len(f.data) == 0 && p.types[f.field] == "file":
-		case p.file != nil && f.field == p.file.field && sha256.Sum256(f.data) == p.file.sum:
+		case p.control == write && p.file != nil && f.field == p.file.field && sha256.Sum256(f.data) == p.file.sum:
 		default:
 			return fmt.Errorf("a file in %s that no person confirmed", f.field)
 		}

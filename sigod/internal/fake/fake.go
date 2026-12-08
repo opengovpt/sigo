@@ -85,6 +85,7 @@ type SIGO struct {
 // screen until another replaces it, and the last search's results and page.
 type session struct {
 	message string
+	screen  string // the screen of the last search
 	rows    [][]string
 	page    int
 }
@@ -163,11 +164,14 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/Login.jsp", http.StatusFound)
 			return
 		}
-		msg := ""
+		msg, table := "", (*session)(nil)
 		if ses := s.sessions[key]; ses != nil {
 			msg = ses.message
+			if ses.rows != nil && ses.screen == screen {
+				table = ses
+			}
 		}
-		s.render(w, key, screen, msg, nil)
+		s.render(w, key, screen, msg, table)
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -240,7 +244,7 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		ses.rows, ses.page = nil, 0
+		ses.rows, ses.page, ses.screen = [][]string{}, 0, screen
 		for _, row := range s.Rows[screen] {
 			if all(filters, func(f string) bool { return strings.Contains(strings.ToLower(strings.Join(row, "\x00")), f) }) {
 				ses.rows = append(ses.rows, row)
@@ -253,7 +257,8 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			ses.rows = ses.rows[:s.Cut]
 			ses.message = "Não estão visiveis todos os resultados. Se não encontrar a Ação, redefina os critérios de pesquisa."
 		}
-		s.render(w, key, screen, ses.message, ses)
+		// SIGO answers a search with a redirect, and shows the result on the GET that follows.
+		http.Redirect(w, r, r.URL.Path, http.StatusFound)
 	case control == "form1:table1:_tableActionsBottom:_paginationNextButton" && ses.rows != nil:
 		ses.page++
 		s.render(w, key, screen, ses.message, ses)

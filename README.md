@@ -36,8 +36,6 @@ if errors.As(err, &problems) {
 // Trainees[0].Birthplace required for a person born in Portugal
 ```
 
-```
-
 - **Import files.** `WriteModules`, `WriteCourses`, `WriteActions` and `WriteTrainees` write the Excel
   file that SIGO's import box takes on the screens Módulos, Cursos, Ações de Formação and Formandos e
   Inscrições. They check every row against SIGO's rules and code lists, and write nothing if any row is
@@ -126,7 +124,7 @@ curl -X POST -H "Authorization: Bearer $SIGOD_APPROVER_TOKEN" http://127.0.0.1:8
 
 sigod then opens the screen in SIGO, chooses the file in the import box and clicks Gravar, once, as a
 person would. A second confirmation answers `409`. The preview then holds what SIGO said, and sigod
-drops the file. Previews live in memory for 24 hours. A preview that says `failed` may still have
+drops the file. Stopping sigod waits for an import that is being sent. Previews live in memory for 24 hours. A preview that says `failed` may still have
 reached SIGO, so look in SIGO before you prepare the import again.
 
 ### The nightly check
@@ -148,11 +146,14 @@ and a script that sends a failure to Pushover.
 
   Every other request is refused before it leaves the process.
 - **A click sends the form exactly as SIGO rendered it.** Only the search fields, and in an import the
-  file field, may differ. sigod follows SIGO's redirects only within SIGO, and never to a page it has
-  already visited.
-- **The one change is the file a person confirmed.** sigod checks the file's SHA-256 before it leaves.
-- **Logs hold no secret or personal data:** the method, path, status and duration of each API call,
-  never its query or body. Tests check this.
+  file field, may differ. A click follows SIGO's redirects only within SIGO, and never back to a page
+  it already went to, so it is never sent twice.
+- **The one change is the file a person confirmed.** The file leaves only with Gravar, and only if its
+  bytes have the SHA-256 the person saw in the preview. sigod counts an import as sent only when SIGO shows
+  the import screen again. Otherwise the preview says `failed`, and a person looks in SIGO.
+- **Logs and errors hold no secret or personal data.** A log line has the method, path, status and
+  duration of each API call, never its query or body. An error names the field, never its value. Tests
+  check both, over HTTP and over MCP.
 - **Every safeguard has a test that fails without it.** The guard was checked by removing each check in
   turn.
 

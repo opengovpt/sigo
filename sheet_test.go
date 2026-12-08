@@ -21,39 +21,39 @@ const wantText = `Curso e módulos (existem antes da ação)
 Ação: Ações de formação › Adicionar ação › Outra Formação Profissional
   Área de formação         862 Segurança e higiene no trabalho
   Curso                    Segurança e saúde no trabalho
-  Data de início           02/03/2026
-  Data de fim              13/03/2026
+  Data de início           2026/03/02
+  Data de fim              2026/03/13
   Regime de funcionamento  Pós-laboral
   Depois                   Gravar; Estados › Submeter
 
-Formando 1 (Ana Maria Costa Pereira): Formandos e inscrições › Pesquisar
+Formando 1 (Ana Exemplo Teste): Formandos e inscrições › Pesquisar
   Nº de identificação civil  12345678
-  NIF (se não o encontrar)   212345672
+  NIF (se não o encontrar)   123456789
   Depois                     Pesquisar, um campo de cada vez; se não existir, Adicionar Formando
 
-Formando 1 (Ana Maria Costa Pereira): Adicionar Formando (ou Editar Formando)
-  Nome completo       Ana Maria Costa Pereira
-  Data de nascimento  17/05/1990
+Formando 1 (Ana Exemplo Teste): Adicionar Formando (ou Editar Formando)
+  Nome completo       Ana Exemplo Teste
+  Data de nascimento  1990/05/17
   Naturalidade        Guimarães
   Tipo de documento   Cartão de Cidadão
   Nº do documento     12345678 9 ZY3
-  Válido até          31/01/2030
-  NIF                 212345672
+  Válido até          2030/01/31
+  NIF                 123456789
   Código postal       4700-123
   Escolaridade        12.º ano
   Depois              validar; Gravar
 
-Formando 1 (Ana Maria Costa Pereira): Inscrições › + Nova inscrição › Outra Formação Profissional
-  Data de início               02/03/2026
+Formando 1 (Ana Exemplo Teste): Inscrições › + Nova inscrição › Outra Formação Profissional
+  Data de início               2026/03/02
   Condição perante o trabalho  Empregado por conta de outrem
   Depois                       Gravar
 
-Formando 1 (Ana Maria Costa Pereira): Plano de formação › Selecionar Ação de Formação
+Formando 1 (Ana Exemplo Teste): Plano de formação › Selecionar Ação de Formação
   Cod. Administrativo  4521
   Horas                Selecionar tudo (25 h)
   Depois               Gravar
 
-Formando 1 (Ana Maria Costa Pereira): Ação › Formandos › Certificação
+Formando 1 (Ana Exemplo Teste): Ação › Formandos › Certificação
   Classificação — Riscos profissionais      16
   Classificação — Equipamentos de proteção  17
   Aproveitamento                            Sim
