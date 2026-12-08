@@ -1,0 +1,8 @@
+// The library and sigod, developed together: sigod builds against the library beside it, not the
+// released one its go.mod requires.
+go 1.26.0
+
+use (
+	.
+	./sigod
+)

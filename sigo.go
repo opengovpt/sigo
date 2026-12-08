@@ -1,92 +1,42 @@
-// Package sigo models what a training entity records in SIGO, the Portuguese state system for training
-// actions, trainees and the training certificate of Portaria 474/2010, and prepares it for SIGO.
+// Package sigo holds what a training entity sends SIGO, the Portuguese state system for training actions,
+// trainees and their certificates: SIGO's code lists, its checks, and the Excel files it imports.
 //
-// SIGO has no public API. It imports Excel files on four screens, and this package writes them:
-// WriteModules, WriteCourses, WriteActions and WriteTrainees check every row against SIGO's rules and code
-// lists (lists.go, and lists_gen.go generated from SIGO's own templates) and write nothing when a row is
-// wrong. What SIGO cannot import, enrolments and results, a person types in: EntrySheet lists it screen by
-// screen. NewCertificate builds the certificate's fields. Dates use only their year, month and day.
+// SIGO has no public API. Its screens Módulos, Cursos, Ações de Formação and Formandos e Inscrições each
+// import an Excel file made from SIGO's own template. WriteModules, WriteCourses, WriteActions and
+// WriteTrainees write those files, with the template's sheets and headers, one row per record and every
+// cell as text. They check every row against SIGO's rules and lists first, and write nothing when a row is
+// wrong: their error is then Problems, naming each field, such as "Trainees[2].NIF". Dates use only their
+// year, month and day. Enrolments and results cannot be imported: a person types them in SIGO.
 //
-// The package uses only the standard library. Talking to SIGO itself is the service sigod's work.
+// The package uses only the standard library and never contacts SIGO; the service sigod, in the same
+// repository, does.
 package sigo
 
-import "time"
-
-// Entity is the training entity that registers the action in SIGO and
-// issues the certificate.
-type Entity struct {
-	Name    string // legal name
-	Acronym string // "sigla da entidade emitente", printed under the certificate number
-	NIPC    string // tax number of the entity (NIF of a sole trader)
-	Place   string // locality printed before the issue date on the certificate
+// Code is one value of a SIGO list: what an import file holds, and the name SIGO shows.
+type Code struct {
+	Code, Name string
 }
 
-// Action is one training action of "Outra Formação Profissional" (training
-// outside the Catálogo Nacional de Qualificações), with its modules and the
-// trainees enrolled in it.
-type Action struct {
-	Entity     Entity
-	Course     string    // "designação do curso"
-	Area       string    // CNAEF education and training area, three digits (Portaria 256/2005)
-	Regime     string    // "regime de funcionamento", as SIGO's list names it
-	Start, End time.Time // first and last day of training
-	Code       string    // SIGO's "código administrativo", known once SIGO saves the action
-	Modules    []Module
-	Enrolments []Enrolment
-}
-
-// Module is a curricular unit or module of the course: one line of the
-// certificate's "Estrutura curricular".
-type Module struct {
-	Name  string
-	Hours float64
-}
-
-// Hours is the action's duration: the sum of its modules' hours.
-func (a Action) Hours() float64 {
-	var h float64
-	for _, m := range a.Modules {
-		h += m.Hours
+// Find returns the entry of list whose code is code.
+func Find(list []Code, code string) (Code, bool) {
+	for _, c := range list {
+		if c.Code == code {
+			return c, true
+		}
 	}
-	return h
+	return Code{}, false
 }
 
-// IDType is the identity document named on the certificate.
-type IDType string
-
-// The identity documents the certificate model names.
-const (
-	CC       IDType = "Cartão de Cidadão"
-	BI       IDType = "Bilhete de Identidade"
-	Passport IDType = "Passaporte"
+// The short lists SIGO's import templates state in their column notes and its screens offer.
+var (
+	// DocumentTypes are the identity documents of a trainee (Tipo Doc Identificação).
+	DocumentTypes = []Code{{"C", "Identificação Civil"}, {"P", "Passaporte"}, {"A", "Autorização de Residência"}, {"M", "Militar"}}
+	// Sexes are a trainee's sex as SIGO records it.
+	Sexes = []Code{{"F", "Feminino"}, {"M", "Masculino"}}
+	// Regimes are an action's schedule (Regime de Funcionamento).
+	Regimes = []Code{{"D", "Diurno"}, {"P", "Pós-laboral"}, {"M", "Misto"}}
+	// Assessments are how a module is assessed (Tipo Avaliação).
+	Assessments = []Code{{"QT", "Quantitativa"}, {"QL", "Qualitativa"}, {"SA", "Sem Avaliação"}}
+	// Scales are a course's grading scale (Escala Avaliação).
+	Scales = []Code{{"0..20", "Escala 0..20"}, {"0..5", "Escala 0..5"}, {"0..100", "Escala 0..100"}}
 )
-
-// Trainee holds what the certificate prints about a person and what SIGO's
-// trainee screen asks for, as far as public sources show.
-type Trainee struct {
-	FullName     string // full name, no abbreviations
-	BirthDate    time.Time
-	Birthplace   string // "natural de (concelho)"
-	IDType       IDType
-	IDNumber     string // as printed on the document; for a CC, the 12-character document number
-	IDValidUntil time.Time
-	NIF          string // optional; checked when present
-	PostalCode   string // 0000-000
-	Address      string // optional; SIGO accepts the postal code alone
-	Schooling    string // highest schooling completed, as SIGO's list names it
-}
-
-// Enrolment puts a trainee on an action. Result stays nil until the
-// trainee is assessed.
-type Enrolment struct {
-	Trainee    Trainee
-	WorkStatus string // "condição perante o trabalho", as SIGO's list names it
-	Result     *Result
-}
-
-// Result is a trainee's assessment.
-type Result struct {
-	Passed       bool              // "concluiu com aproveitamento"
-	Grade        string            // final grade, when the course is graded as a whole
-	ModuleGrades map[string]string // grade by Module.Name, when graded per module
-}

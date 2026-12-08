@@ -8,6 +8,8 @@ jobs:
     strategy:
       matrix:
         module: [., sigod] # the library on the oldest Go it allows, and sigod
+    env:
+      GOWORK: ${{ matrix.module == '.' && 'off' || '' }} # the library alone; sigod with the library beside it
     defaults:
       run:
         working-directory: ${{ matrix.module }}

@@ -12,15 +12,6 @@ import (
 	"github.com/septagon-oss/sigo/internal/xlsx"
 )
 
-// SIGO imports an Excel file on four screens, each from its own template ("formato XLSX" in the screen's import
-// box): Módulos, Cursos, Ações de Formação and Formandos e Inscrições. WriteModules, WriteCourses, WriteActions
-// and WriteTrainees write those files, with the template's sheets and headers in the template's order and one
-// row per record. They check every row first and write nothing when a row is wrong: their error is then
-// Problems, naming each field, such as "Trainees[2].NIF".
-//
-// The templates' notes give each column's rules: dates as yyyy/MM/dd, codes from the lists in lists.go and
-// lists_gen.go, the lengths. Every cell is written as text.
-
 // ImportModule is a row of the Módulos import (Tipo Linha CMOFP): a module of the entity's own courses.
 type ImportModule struct {
 	Code        string // up to 8 characters, no spaces
@@ -85,22 +76,17 @@ type ImportTrainee struct {
 	Street, Locality   string
 }
 
-type sheet struct {
-	name   string
-	header []string
-}
-
 var (
-	modulesBook = []sheet{{"CMOFP", []string{"Tipo Linha", "Código", "Código Área Formação", "Designação", "Ativo", "Tipo Avaliação", "Minutos", "Descrição"}}}
-	coursesBook = []sheet{{"CCOFP", []string{"Tipo Linha", "Código", "Código Área Formação", "Designação", "Ativo", "Escala Avaliação", "Exige Nota Final", "Exige Validação Curricular Completa", "Objectivos", "Lista Modulos"}}}
-	actionsBook = []sheet{
+	modulesBook = []Sheet{{"CMOFP", []string{"Tipo Linha", "Código", "Código Área Formação", "Designação", "Ativo", "Tipo Avaliação", "Minutos", "Descrição"}}}
+	coursesBook = []Sheet{{"CCOFP", []string{"Tipo Linha", "Código", "Código Área Formação", "Designação", "Ativo", "Escala Avaliação", "Exige Nota Final", "Exige Validação Curricular Completa", "Objectivos", "Lista Modulos"}}}
+	actionsBook = []Sheet{
 		{"EFA", []string{"Tipo Linha", "Qualificação", "Código Saída Profissional", "Tipologia", "Data de Início", "Data de Fim", "Número formandos previstos", "Percentagem formandos provenientes de Centros NO", "Regime de Funcionamento", "Sistema de Financiamento", "Entidade Promotora", "Competências Base Opcional", "Competências Bolsa", "Competências Tecnológica Flexível", "Minutos FPCT", "Entidade onde decorre a formação", "Morada-Cp4", "Morada-Cp3", "Morada-Endereço", "Morada-Localidade"}},
 		{"FM", []string{"Tipo Linha", "Qualificação", "Data de Início", "Data de Fim", "Regime de Funcionamento", "Sistema de Financiamento", "Número formandos previstos", "Entidade Promotora", "Competências Base", "Competências Tecnológica", "Entidade onde decorre a formação", "Morada-Cp4", "Morada-Cp3", "Morada-Endereço", "Morada-Localidade"}},
 		{"OFP", []string{"Tipo Linha", "Qualificação", "Data de Início", "Data de Fim", "Curso", "Regime de Funcionamento", "Plano Formação", "Sistema de Financiamento", "Entidade onde decorre a formação", "Morada-Cp4", "Morada-Cp3", "Morada-Endereço", "Morada-Localidade"}},
 		{"FCB", []string{"Tipo Linha", "Qualificação", "Data de Início", "Data de Fim", "Regime de Funcionamento", "Número formandos previstos", "Entidade Promotora", "Plano Formação", "Reforço de Aprendizagem"}},
 		{"PFOL", []string{"Tipo Linha", "Qualificação", "Data de Início", "Data de Fim", "Tipologia", "Número formandos previstos", "Regime de Funcionamento", "Sistema Financiamento", "Entidade Promotora"}},
 	}
-	traineesBook = []sheet{{"CFORM", []string{"Tipo Linha", "Nome", "Data Nascimento", "Sexo", "Tipo Doc Identificação", "Sub Tipo Doc Identificação", "Número Doc Identificacão", "check Digit Cartão Cidadão", "Data Validade Doc Identificação", "Doc Identificação Emitido Por", "Doc Data Emissão", "BI Militar Vitalício", "Nif", "Niss", "Código País Nacionalidade", "Outro País Nacionalidade", "Código País Origem", "Código Distrito Naturalidade", "Código Concelho Naturalidade", "Outro País Origem", "Outra Naturalidade", "Telefone", "Telefone 2", "email", "Número SIGO Encarregado Educação", "Habilitações Literárias EE", "Morada-Cp4", "Morada-Cp3", "Morada-Endereço", "Morada-Localidade"}}}
+	traineesBook = []Sheet{{"CFORM", []string{"Tipo Linha", "Nome", "Data Nascimento", "Sexo", "Tipo Doc Identificação", "Sub Tipo Doc Identificação", "Número Doc Identificacão", "check Digit Cartão Cidadão", "Data Validade Doc Identificação", "Doc Identificação Emitido Por", "Doc Data Emissão", "BI Militar Vitalício", "Nif", "Niss", "Código País Nacionalidade", "Outro País Nacionalidade", "Código País Origem", "Código Distrito Naturalidade", "Código Concelho Naturalidade", "Outro País Origem", "Outra Naturalidade", "Telefone", "Telefone 2", "email", "Número SIGO Encarregado Educação", "Habilitações Literárias EE", "Morada-Cp4", "Morada-Cp3", "Morada-Endereço", "Morada-Localidade"}}}
 )
 
 // Sheet is a sheet of an import file and its header row.
@@ -109,13 +95,13 @@ type Sheet struct {
 	Header []string
 }
 
-// Templates returns the sheets of each import file, by the screen whose import box takes it: as SIGO's own
+// Templates returns the sheets of each import file, by the screen whose import box takes it, as SIGO's own
 // templates hold them. sigod check compares them with SIGO's templates every night.
 func Templates() map[string][]Sheet {
 	out := map[string][]Sheet{}
-	for screen, book := range map[string][]sheet{"Módulos": modulesBook, "Cursos": coursesBook, "Ações de Formação": actionsBook, "Formandos e Inscrições": traineesBook} {
+	for screen, book := range map[string][]Sheet{"Módulos": modulesBook, "Cursos": coursesBook, "Ações de Formação": actionsBook, "Formandos e Inscrições": traineesBook} {
 		for _, s := range book {
-			out[screen] = append(out[screen], Sheet{s.name, append([]string(nil), s.header...)})
+			out[screen] = append(out[screen], Sheet{s.Name, append([]string(nil), s.Header...)})
 		}
 	}
 	return out
@@ -163,7 +149,8 @@ func WriteActions(w io.Writer, rows []ImportAction) error {
 	var cells [][]string
 	for i, a := range rows {
 		f := fmt.Sprintf("Actions[%d].", i)
-		if c.date(f+"Start", a.Start) && c.date(f+"End", a.End) && a.End.Before(a.Start) {
+		start, end := c.date(f+"Start", a.Start), c.date(f+"End", a.End)
+		if start && end && before(a.End, a.Start) {
 			c.add(f+"End", "is before the start")
 		}
 		c.code(f+"Course", a.Course, 8)
@@ -221,7 +208,7 @@ func WriteTrainees(w io.Writer, rows []ImportTrainee) error {
 		district, concelho := "", ""
 		switch {
 		case t.Origin == "PT" && t.Birthplace == "":
-			c.add(f+"Birthplace", "required for a person born in Portugal")
+			c.add(f+"Birthplace", "is required for a person born in Portugal")
 		case t.Origin == "PT":
 			if c.in(f+"Birthplace", t.Birthplace, Concelhos, true) {
 				district, concelho = t.Birthplace[:2], t.Birthplace[2:]
@@ -242,7 +229,7 @@ func WriteTrainees(w io.Writer, rows []ImportTrainee) error {
 }
 
 // write puts the rows in the named sheet of the book, after its header, once the checker found nothing.
-func write(w io.Writer, c *checker, book []sheet, into string, rows [][]string) error {
+func write(w io.Writer, c *checker, book []Sheet, into string, rows [][]string) error {
 	if len(rows) == 0 {
 		c.add("rows", "none to import")
 	}
@@ -251,8 +238,8 @@ func write(w io.Writer, c *checker, book []sheet, into string, rows [][]string) 
 	}
 	var sheets []xlsx.Sheet
 	for _, s := range book {
-		x := xlsx.Sheet{Name: s.name, Rows: [][]string{s.header}}
-		if s.name == into {
+		x := xlsx.Sheet{Name: s.Name, Rows: [][]string{s.Header}}
+		if s.Name == into {
 			x.Rows = append(x.Rows, rows...)
 		}
 		sheets = append(sheets, x)
@@ -286,7 +273,7 @@ func (c *checker) code(field, v string, max int) {
 func (c *checker) in(field, v string, list []Code, required bool) bool {
 	if v == "" {
 		if required {
-			c.add(field, "required")
+			c.add(field, "is required")
 		}
 		return !required
 	}
@@ -301,14 +288,14 @@ func (c *checker) area(field, v string) {
 	if !c.text(field, v) {
 		return
 	}
-	if _, ok := AreaName(fmt.Sprintf("%03s", trimArea(v))); !ok {
+	if _, ok := Find(Areas, fmt.Sprintf("%03s", trimArea(v))); !ok {
 		c.add(field, "is not a CNAEF area")
 	}
 }
 
 func (c *checker) plan(field string, codes []string) {
 	if len(codes) == 0 {
-		c.add(field, "required")
+		c.add(field, "is required")
 	}
 	for i, m := range codes {
 		c.code(fmt.Sprintf("%s[%d]", field, i), m, 8)

@@ -3,6 +3,4 @@ Description=Tell a person that sigod check failed
 
 [Service]
 Type=oneshot
-# The folder with the Pushover application token (pushover-app) and user key (pushover-user).
-Environment=PUSHOVER_DIR=%h/.config/sigod
 ExecStart=%h/.local/bin/sigod-check-alert

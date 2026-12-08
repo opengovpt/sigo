@@ -7,6 +7,7 @@
 //	sigod openapi    print the OpenAPI document, for Postman or any client
 //	sigod check      sign in, read every screen sigod uses, and report what changed in SIGO
 //	sigod fake       serve a pretend SIGO on this machine, to try sigod without an account
+//	sigod mcp        offer a running sigod's MCP tools on stdin and stdout, for AIs that start tools as programs
 //
 // The SIGO account is read from SIGO_USER and SIGO_PASSWORD, and the API's two tokens from SIGOD_TOKEN (the
 // reader's, for programs and AIs) and SIGOD_APPROVER_TOKEN (a person's, to confirm imports); sigod removes
@@ -28,6 +29,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/danielgtaylor/huma/v2"
+
 	"github.com/septagon-oss/sigo/sigod/internal/fake"
 	"github.com/septagon-oss/sigo/sigod/internal/web"
 )
@@ -35,7 +38,7 @@ import (
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sigod serve | openapi | check | fake")
+		fmt.Fprintln(os.Stderr, "usage: sigod serve | openapi | check | fake | mcp")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -50,6 +53,8 @@ func main() {
 		err = check(ctx, log, args)
 	case "fake":
 		err = pretend(ctx, log, args)
+	case "mcp":
+		err = stdio(ctx, args)
 	default:
 		err = fmt.Errorf("unknown command %q", cmd)
 	}
@@ -142,8 +147,12 @@ func serveOn(ctx context.Context, log *slog.Logger, ln net.Listener, h http.Hand
 func openapi(args []string) error {
 	fs := flag.NewFlagSet("openapi", flag.ExitOnError)
 	v30 := fs.Bool("3.0", false, "write OpenAPI 3.0.3 instead of 3.1, for tools that do not read 3.1")
+	server := fs.String("server", "", "sigod's public address, for platforms that call it from the document, such as GPT actions")
 	fs.Parse(args)
 	s, _ := newService(nil, "reader", "approver", slog.New(slog.DiscardHandler))
+	if *server != "" {
+		s.api.OpenAPI().Servers = []*huma.Server{{URL: *server}}
+	}
 	var b []byte
 	var err error
 	if *v30 {

@@ -3,21 +3,18 @@ package sigo
 import (
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-// Problem is one thing wrong with a value, named by its field path, such as
-// "Enrolments[0].Trainee.NIF".
+// Problem is one thing wrong with a value, named by its field path, such as "Trainees[2].NIF".
 type Problem struct {
 	Field   string
 	Message string
 }
 
-// Problems lists every problem found at once. Validate, EntrySheet and
-// NewCertificate return it as their error.
+// Problems lists every problem found at once: the import writers return it as their error.
 type Problems []Problem
 
 func (p Problems) Error() string {
@@ -26,17 +23,6 @@ func (p Problems) Error() string {
 		parts[i] = x.Field + ": " + x.Message
 	}
 	return strings.Join(parts, "; ")
-}
-
-// Validate checks the action, its entity, its modules and every enrolment,
-// and returns all problems as Problems, or nil.
-func (a Action) Validate() error {
-	var c checker
-	c.action(a)
-	for i, en := range a.Enrolments {
-		c.enrolment(fmt.Sprintf("Enrolments[%d]", i), a, en)
-	}
-	return c.err()
 }
 
 // ValidNIF reports whether s is a Portuguese tax number (NIF, or NIPC for a
@@ -97,17 +83,6 @@ func ValidCC(s string) bool {
 	return sum%10 == 0
 }
 
-// civilNumber is the number SIGO's trainee search calls "nº de
-// identificação civil": the first eight digits of a CC document number.
-func civilNumber(t Trainee) string {
-	if t.IDType == CC {
-		if n := normalCC(t.IDNumber); len(n) == 12 {
-			return n[:8]
-		}
-	}
-	return strings.TrimSpace(t.IDNumber)
-}
-
 func normalCC(s string) string {
 	return strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(s))
 }
@@ -153,7 +128,7 @@ func (c *checker) err() error {
 // when it is not.
 func (c *checker) text(field, v string) bool {
 	if strings.TrimSpace(v) == "" {
-		c.add(field, "required")
+		c.add(field, "is required")
 		return false
 	}
 	return true
@@ -163,91 +138,10 @@ func (c *checker) text(field, v string) bool {
 // when it is not.
 func (c *checker) date(field string, t time.Time) bool {
 	if t.IsZero() {
-		c.add(field, "required")
+		c.add(field, "is required")
 		return false
 	}
 	return true
-}
-
-// action checks everything but the enrolments.
-func (c *checker) action(a Action) {
-	c.text("Entity.Name", a.Entity.Name)
-	c.text("Entity.Acronym", a.Entity.Acronym)
-	c.text("Entity.Place", a.Entity.Place)
-	if c.text("Entity.NIPC", a.Entity.NIPC) && !ValidNIF(a.Entity.NIPC) {
-		c.add("Entity.NIPC", "not a valid NIPC (check digit)")
-	}
-	c.text("Course", a.Course)
-	if c.text("Area", a.Area) {
-		if _, ok := AreaName(a.Area); !ok {
-			c.add("Area", "%q is not a CNAEF education and training area", a.Area)
-		}
-	}
-	c.text("Regime", a.Regime)
-	start, end := c.date("Start", a.Start), c.date("End", a.End)
-	if start && end && before(a.End, a.Start) {
-		c.add("End", "before Start")
-	}
-	if len(a.Modules) == 0 {
-		c.add("Modules", "at least one module is required")
-	}
-	seen := map[string]bool{}
-	for i, m := range a.Modules {
-		f := fmt.Sprintf("Modules[%d]", i)
-		if c.text(f+".Name", m.Name) && seen[m.Name] {
-			c.add(f+".Name", "%q appears twice", m.Name)
-		}
-		seen[m.Name] = true
-		if m.Hours <= 0 {
-			c.add(f+".Hours", "must be more than zero")
-		}
-	}
-}
-
-func (c *checker) enrolment(f string, a Action, en Enrolment) {
-	t, tf := en.Trainee, f+".Trainee"
-	if c.text(tf+".FullName", t.FullName) && !ValidFullName(t.FullName) {
-		c.add(tf+".FullName", "must be the full name, without initials or abbreviations")
-	}
-	if c.date(tf+".BirthDate", t.BirthDate) && !a.Start.IsZero() && !before(t.BirthDate, a.Start) {
-		c.add(tf+".BirthDate", "not before the action starts")
-	}
-	c.text(tf+".Birthplace", t.Birthplace)
-	switch t.IDType {
-	case CC:
-		if c.text(tf+".IDNumber", t.IDNumber) && !ValidCC(t.IDNumber) {
-			c.add(tf+".IDNumber", "not a valid Cartão de Cidadão document number (check digit)")
-		}
-	case BI, Passport:
-		c.text(tf+".IDNumber", t.IDNumber)
-	case "":
-		c.add(tf+".IDType", "required")
-	default:
-		c.add(tf+".IDType", "%q is not CC, BI or Passport", t.IDType)
-	}
-	if c.date(tf+".IDValidUntil", t.IDValidUntil) && !a.End.IsZero() && before(t.IDValidUntil, a.End) {
-		c.add(tf+".IDValidUntil", "the document expires before the action ends")
-	}
-	if t.NIF != "" && !ValidNIF(t.NIF) {
-		c.add(tf+".NIF", "not a valid NIF (check digit)")
-	}
-	if c.text(tf+".PostalCode", t.PostalCode) && !ValidPostalCode(t.PostalCode) {
-		c.add(tf+".PostalCode", "must be 0000-000")
-	}
-	c.text(tf+".Schooling", t.Schooling)
-	c.text(f+".WorkStatus", en.WorkStatus)
-	if en.Result != nil {
-		names := make([]string, 0, len(en.Result.ModuleGrades))
-		for name := range en.Result.ModuleGrades {
-			names = append(names, name)
-		}
-		slices.Sort(names)
-		for _, name := range names {
-			if !slices.ContainsFunc(a.Modules, func(m Module) bool { return m.Name == name }) {
-				c.add(f+".Result.ModuleGrades", "%q is not a module of the action", name)
-			}
-		}
-	}
 }
 
 // before reports whether day a comes before day b, ignoring the time of day.

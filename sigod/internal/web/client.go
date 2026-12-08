@@ -31,23 +31,20 @@ const UserAgent = "sigod (+https://github.com/septagon-oss/sigo)"
 // ErrSignIn is the error when SIGO does not sign the account in.
 var ErrSignIn = errors.New("SIGO did not sign in")
 
-// Screens are the screens sigod opens, by their names in SIGO's menu, with the menu link that opens each.
-var Screens = map[string]string{
-	"Módulos":                "LINK910",
-	"Cursos":                 "LINK920",
-	"Ações de Formação":      "LINK570",
-	"Formandos e Inscrições": "LINK590",
-	"Gestão de Inscrições":   "LINK600",
+// Screen is a screen sigod opens: the menu link that opens it, and the control that runs its search.
+type Screen struct{ Link, Search string }
+
+// Screens are the screens sigod opens, by their names in SIGO's menu.
+var Screens = map[string]Screen{
+	"Módulos":                {"LINK910", "form1:ihPesquisar"},
+	"Cursos":                 {"LINK920", "form1:ihPesquisar"},
+	"Ações de Formação":      {"LINK570", "form1:ihPesquisar"},
+	"Formandos e Inscrições": {"LINK590", "form1:ihFiltrar"},
+	"Gestão de Inscrições":   {"LINK600", "form1:ihPesquisar"},
 }
 
-// Searches are, for each screen, the control that runs its search and the table the search fills.
-var Searches = map[string]struct{ Control, Table string }{
-	"Módulos":                {"form1:ihPesquisar", "form1:table1:tableRowGroup1"},
-	"Cursos":                 {"form1:ihPesquisar", "form1:table1:tableRowGroup1"},
-	"Ações de Formação":      {"form1:ihPesquisar", "form1:table1:tableRowGroup1"},
-	"Formandos e Inscrições": {"form1:ihFiltrar", "form1:table1:tableRowGroup1"},
-	"Gestão de Inscrições":   {"form1:ihPesquisar", "form1:table1:tableRowGroup1"},
-}
+// Results is the table a search fills, on every screen.
+const Results = "form1:table1:tableRowGroup1"
 
 // Client is a SIGO session for one entity's account. Its calls take turns: SIGO's screens hold one person's
 // place, and two at once would step on each other.
@@ -132,18 +129,15 @@ const next = "form1:table1:_tableActionsBottom:_paginationNextButton"
 func (c *Client) Search(ctx context.Context, screen string, filters map[string]string) (Result, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s, ok := Searches[screen]
-	if !ok {
-		return Result{}, fmt.Errorf("sigod does not search %q", screen)
-	}
 	p, err := c.open(ctx, screen)
 	if err != nil {
 		return Result{}, err
 	}
 	before := p.Message
-	f, ctl, ok := p.Find(s.Control)
+	search := Screens[screen].Search
+	f, ctl, ok := p.Find(search)
 	if !ok {
-		return Result{}, fmt.Errorf("SIGO's %s has no %s", screen, s.Control)
+		return Result{}, fmt.Errorf("SIGO's %s has no %s", screen, search)
 	}
 	for name := range filters {
 		if _, ok := f.Field(name); !ok {
@@ -154,9 +148,9 @@ func (c *Client) Search(ctx context.Context, screen string, filters map[string]s
 		return Result{}, err
 	}
 	c.page = p
-	t := p.Table(s.Table)
+	t := p.Table(Results)
 	if t == nil {
-		return Result{}, fmt.Errorf("SIGO's %s shows no table %s", screen, s.Table)
+		return Result{}, fmt.Errorf("SIGO's %s shows no table %s", screen, Results)
 	}
 	r := Result{Columns: t.Columns, Rows: t.Rows}
 	if p.Message != before {
@@ -176,7 +170,7 @@ func (c *Client) Search(ctx context.Context, screen string, filters map[string]s
 			return Result{}, err
 		}
 		c.page = p
-		t := p.Table(s.Table)
+		t := p.Table(Results)
 		if t == nil || len(t.Rows) == 0 || (len(r.Rows) >= len(t.Rows) && slices.EqualFunc(r.Rows[len(r.Rows)-len(t.Rows):], t.Rows, slices.Equal)) {
 			r.Partial = true // a page that did not move on
 			break
@@ -199,10 +193,10 @@ func (c *Client) Search(ctx context.Context, screen string, filters map[string]s
 // Answer is what SIGO shows after an import: its message if it shows a new one, a file if it sends one
 // (such as a list of the rows it refused), and whether it asks a question, which sigod never answers.
 type Answer struct {
-	Message  string
-	Question bool
-	File     []byte
-	FileName string
+	Message  string `json:"message,omitempty" doc:"SIGO's message after the import, when it showed a new one."`
+	Question bool   `json:"question,omitempty" doc:"SIGO asked a question, which sigod does not answer: look at SIGO."`
+	File     []byte `json:"file,omitempty" doc:"A file SIGO sent back, such as the rows it refused."`
+	FileName string `json:"fileName,omitempty"`
 }
 
 // Import sends an import file through the screen's import box, as a person does by choosing the file and
@@ -251,13 +245,6 @@ func (c *Client) Import(ctx context.Context, screen, filename string, data []byt
 	return a, nil
 }
 
-// Current returns the screen SIGO shows now, or nil before signing in.
-func (c *Client) Current() *Page {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.page
-}
-
 // Template downloads the template of a screen's import box, in its XLSX form, as a person does with the
 // link "formato XLSX".
 func (c *Client) Template(ctx context.Context, screen string) ([]byte, error) {
@@ -296,7 +283,7 @@ func (c *Client) SignOut(ctx context.Context) error {
 }
 
 func (c *Client) open(ctx context.Context, screen string) (*Page, error) {
-	link, ok := Screens[screen]
+	s, ok := Screens[screen]
 	if !ok {
 		return nil, fmt.Errorf("sigod does not open %q", screen)
 	}
@@ -306,9 +293,9 @@ func (c *Client) open(ctx context.Context, screen string) (*Page, error) {
 				return nil, err
 			}
 		}
-		f, ctl, ok := c.page.Find(":Pf_menu:" + link)
+		f, ctl, ok := c.page.Find(":Pf_menu:" + s.Link)
 		if !ok {
-			return nil, fmt.Errorf("SIGO's menu has no %s (%s)", screen, link)
+			return nil, fmt.Errorf("SIGO's menu has no %s (%s)", screen, s.Link)
 		}
 		p, err := c.click(ctx, f, ctl, nil, nil)
 		if errors.Is(err, ErrRefused) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -386,10 +373,10 @@ type attachment struct {
 
 // send posts the form as a browser does when the control is clicked: its fields as SIGO rendered them,
 // the filters in place of their fields' values, and the click's own mark.
-func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[string]string, file *attachment) (result, error) {
+func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[string]string, file *attachment) (response, error) {
 	action, err := url.Parse(f.Action)
 	if err != nil {
-		return result{}, err
+		return response{}, err
 	}
 	p := &permit{path: clean(action.Path), control: ctl.ID, marker: url.Values{}, rendered: url.Values{},
 		types: map[string]string{}, filters: map[string]bool{}}
@@ -402,7 +389,7 @@ func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[str
 	case "command":
 		p.marker.Set(commandField, ctl.ID)
 	default:
-		return result{}, fmt.Errorf("sigod does not click %s %s", ctl.Kind, ctl.ID)
+		return response{}, fmt.Errorf("sigod does not click %s %s", ctl.Kind, ctl.ID)
 	}
 	type kv struct{ k, v string }
 	var fields []kv
@@ -441,7 +428,7 @@ func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[str
 		mw := multipart.NewWriter(&body)
 		for _, x := range fields {
 			if err := mw.WriteField(x.k, x.v); err != nil {
-				return result{}, err
+				return response{}, err
 			}
 		}
 		for _, name := range files {
@@ -455,7 +442,7 @@ func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[str
 			h.Set("Content-Type", "application/octet-stream")
 			w, err := mw.CreatePart(h)
 			if err != nil {
-				return result{}, err
+				return response{}, err
 			}
 			w.Write(data)
 		}
@@ -463,7 +450,7 @@ func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[str
 		contentType = mw.FormDataContentType()
 	} else {
 		if file != nil {
-			return result{}, errors.New("a file in a form that takes none")
+			return response{}, errors.New("a file in a form that takes none")
 		}
 		v := url.Values{}
 		for _, x := range fields {
@@ -472,11 +459,11 @@ func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[str
 		body.WriteString(v.Encode())
 	}
 	if file != nil && p.file == nil {
-		return result{}, fmt.Errorf("the form has no file field %s", file.field)
+		return response{}, fmt.Errorf("the form has no file field %s", file.field)
 	}
 	req, err := http.NewRequestWithContext(context.WithValue(ctx, permitKey{}, p), http.MethodPost, f.Action, bytes.NewReader(body.Bytes()))
 	if err != nil {
-		return result{}, err
+		return response{}, err
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Origin", c.base.Scheme+"://"+c.base.Host)
@@ -486,13 +473,13 @@ func (c *Client) send(ctx context.Context, f *Form, ctl Control, filters map[str
 	return c.do(req)
 }
 
-type result struct {
+type response struct {
 	page *Page
 	file []byte
 	name string
 }
 
-func (c *Client) do(req *http.Request) (result, error) {
+func (c *Client) do(req *http.Request) (response, error) {
 	req.Header.Set("User-Agent", UserAgent)
 	resp, err := c.hc.Do(req)
 	if err != nil {
@@ -500,21 +487,21 @@ func (c *Client) do(req *http.Request) (result, error) {
 		if errors.As(err, &ue) {
 			ue.URL = cleanURL(ue.URL)
 		}
-		return result{}, err
+		return response{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return result{}, fmt.Errorf("SIGO answered %s at %s", resp.Status, clean(resp.Request.URL.Path))
+		return response{}, fmt.Errorf("SIGO answered %s at %s", resp.Status, clean(resp.Request.URL.Path))
 	}
 	body := io.LimitReader(resp.Body, 32<<20)
 	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	if mt != "text/html" {
 		b, err := io.ReadAll(body)
 		_, dp, _ := mime.ParseMediaType(resp.Header.Get("Content-Disposition"))
-		return result{file: b, name: dp["filename"]}, err
+		return response{file: b, name: dp["filename"]}, err
 	}
 	p, err := Parse(body, resp.Request.URL)
-	return result{page: p}, err
+	return response{page: p}, err
 }
 
 func cleanURL(s string) string {

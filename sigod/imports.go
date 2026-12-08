@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -18,29 +17,22 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/septagon-oss/sigo"
+	"github.com/septagon-oss/sigo/sigod/internal/web"
 )
 
 // Preview is an import sigod prepared: the file SIGO's import box will receive, waiting for a person.
 type Preview struct {
-	ID      string    `json:"id"`
-	Kind    string    `json:"kind" enum:"modules,courses,actions,trainees"`
-	Screen  string    `json:"screen" doc:"The SIGO screen whose import box receives the file."`
-	Rows    int       `json:"rows"`
-	File    string    `json:"file,omitempty" doc:"Where to download the file, to look at it before confirming; gone once sent."`
-	SHA256  string    `json:"sha256" doc:"The file's SHA-256."`
-	Status  string    `json:"status" enum:"pending,sending,sent,failed" doc:"pending until a person confirms; sent once SIGO took the file; failed when sending did not work, and then look at SIGO before preparing it again."`
-	Expires time.Time `json:"expires" doc:"When sigod forgets the preview. It keeps previews in memory only."`
-	Confirm string    `json:"confirm" doc:"A person POSTs here, with the approver's token, to send the file to SIGO."`
-	SIGO    *Answer   `json:"sigo,omitempty" doc:"What SIGO answered."`
-	Error   string    `json:"error,omitempty"`
-}
-
-// Answer is what SIGO showed after taking an import file.
-type Answer struct {
-	Message  string `json:"message,omitempty" doc:"SIGO's message after the import, when it showed a new one."`
-	Question bool   `json:"question,omitempty" doc:"SIGO asked a question, which sigod does not answer: look at SIGO."`
-	File     []byte `json:"file,omitempty" doc:"A file SIGO sent back, such as the rows it refused."`
-	FileName string `json:"fileName,omitempty"`
+	ID      string      `json:"id"`
+	Kind    string      `json:"kind" enum:"modules,courses,actions,trainees"`
+	Screen  string      `json:"screen" doc:"The SIGO screen whose import box receives the file."`
+	Rows    int         `json:"rows"`
+	File    string      `json:"file,omitempty" doc:"Where to download the file, to look at it before confirming; gone once sent."`
+	SHA256  string      `json:"sha256" doc:"The file's SHA-256."`
+	Status  string      `json:"status" enum:"pending,sending,sent,failed" doc:"pending until a person confirms; sent once SIGO took the file; failed when sending did not work, and then look at SIGO before preparing it again."`
+	Expires time.Time   `json:"expires" doc:"When sigod forgets the preview. It keeps previews in memory only."`
+	Confirm string      `json:"confirm" doc:"A person POSTs here, with the approver's token, to send the file to SIGO."`
+	SIGO    *web.Answer `json:"sigo,omitempty" doc:"What SIGO answered."`
+	Error   string      `json:"error,omitempty"`
 }
 
 // importTimeout is how long sigod gives SIGO to take an import.
@@ -122,7 +114,7 @@ func (ps *previews) take(id string) (*preview, error) {
 }
 
 // finish records SIGO's answer, and drops the file: sigod keeps no copy of what it sent.
-func (ps *previews) finish(id string, a *Answer, err error) Preview {
+func (ps *previews) finish(id string, a *web.Answer, err error) Preview {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	p := ps.m[id]
@@ -166,7 +158,7 @@ type (
 		Plan       []string `json:"plan" doc:"The modules' codes, in order; may differ from the course's."`
 		Funding    string   `json:"funding,omitempty" doc:"A funding system's code: see /v1/lists/funding."`
 		Venue      string   `json:"venue,omitempty" doc:"Where the training takes place, when not at the entity; then the address is needed."`
-		PostalCode string   `json:"postalCode,omitempty" pattern:"^[0-9]{4}-[0-9]{3}$"`
+		PostalCode string   `json:"postalCode,omitempty"`
 		Street     string   `json:"street,omitempty"`
 		Locality   string   `json:"locality,omitempty"`
 	}
@@ -191,7 +183,7 @@ type (
 		Email              string `json:"email,omitempty"`
 		GuardianSIGO       string `json:"guardianSIGO,omitempty" doc:"For a minor, the guardian's SIGO number."`
 		GuardianSchooling  string `json:"guardianSchooling,omitempty" doc:"For a minor, the guardian's schooling: see /v1/lists/schooling."`
-		PostalCode         string `json:"postalCode,omitempty" pattern:"^[0-9]{4}-[0-9]{3}$"`
+		PostalCode         string `json:"postalCode,omitempty"`
 		Street             string `json:"street,omitempty"`
 		Locality           string `json:"locality,omitempty"`
 	}
@@ -240,47 +232,43 @@ func (s *service) importOps() {
 			DefaultStatus: http.StatusCreated, Tags: tags, Summary: "Prepare an import of " + what,
 			Description: "Checks the rows against SIGO's rules and lists and writes the file of SIGO's import box on the screen " + kinds[kind].screen + "." + prepareNote}
 	}
-	add(s, op("modules", "modules"), "sigo_prepare_modules_import", func(ctx context.Context, in *modulesIn) (*previewOut, error) {
+	add(s, op("modules", "modules"), true, func(ctx context.Context, in *modulesIn) (*previewOut, error) {
 		rows := make([]sigo.ImportModule, len(in.Body.Rows))
 		for i, r := range in.Body.Rows {
 			rows[i] = sigo.ImportModule(r)
 		}
-		return s.prepare("modules", len(rows), nil, func(b *bytes.Buffer) error { return sigo.WriteModules(b, rows) })
+		return s.prepare("modules", len(rows), func(b *bytes.Buffer) error { return sigo.WriteModules(b, rows) })
 	})
-	add(s, op("courses", "courses"), "sigo_prepare_courses_import", func(ctx context.Context, in *coursesIn) (*previewOut, error) {
+	add(s, op("courses", "courses"), true, func(ctx context.Context, in *coursesIn) (*previewOut, error) {
 		rows := make([]sigo.ImportCourse, len(in.Body.Rows))
 		for i, r := range in.Body.Rows {
 			rows[i] = sigo.ImportCourse(r)
 		}
-		return s.prepare("courses", len(rows), nil, func(b *bytes.Buffer) error { return sigo.WriteCourses(b, rows) })
+		return s.prepare("courses", len(rows), func(b *bytes.Buffer) error { return sigo.WriteCourses(b, rows) })
 	})
-	add(s, op("actions", "training actions"), "sigo_prepare_actions_import", func(ctx context.Context, in *actionsImportIn) (*previewOut, error) {
-		var d dates
+	add(s, op("actions", "training actions"), true, func(ctx context.Context, in *actionsImportIn) (*previewOut, error) {
 		rows := make([]sigo.ImportAction, len(in.Body.Rows))
 		for i, r := range in.Body.Rows {
-			at := fmt.Sprintf("Actions[%d].", i)
-			rows[i] = sigo.ImportAction{Start: d.day(at+"Start", r.Start), End: d.day(at+"End", r.End), Course: r.Course,
+			rows[i] = sigo.ImportAction{Start: date(r.Start), End: date(r.End), Course: r.Course,
 				Regime: r.Regime, Plan: r.Plan, Funding: r.Funding, Venue: r.Venue, PostalCode: r.PostalCode, Street: r.Street, Locality: r.Locality}
 		}
-		return s.prepare("actions", len(rows), d.problems, func(b *bytes.Buffer) error { return sigo.WriteActions(b, rows) })
+		return s.prepare("actions", len(rows), func(b *bytes.Buffer) error { return sigo.WriteActions(b, rows) })
 	})
-	add(s, op("trainees", "trainees"), "sigo_prepare_trainees_import", func(ctx context.Context, in *traineesImportIn) (*previewOut, error) {
-		var d dates
+	add(s, op("trainees", "trainees"), true, func(ctx context.Context, in *traineesImportIn) (*previewOut, error) {
 		rows := make([]sigo.ImportTrainee, len(in.Body.Rows))
 		for i, r := range in.Body.Rows {
-			at := fmt.Sprintf("Trainees[%d].", i)
-			rows[i] = sigo.ImportTrainee{Name: r.Name, BirthDate: d.day(at+"BirthDate", r.BirthDate), Sex: r.Sex, Document: r.Document,
-				DocumentNumber: r.DocumentNumber, DocumentSubtype: r.DocumentSubtype, DocumentValidUntil: d.day(at+"DocumentValidUntil", r.DocumentValidUntil),
-				IssuedBy: r.IssuedBy, IssuedOn: d.day(at+"IssuedOn", r.IssuedOn), NIF: r.NIF, NISS: r.NISS, Nationality: r.Nationality,
+			rows[i] = sigo.ImportTrainee{Name: r.Name, BirthDate: date(r.BirthDate), Sex: r.Sex, Document: r.Document,
+				DocumentNumber: r.DocumentNumber, DocumentSubtype: r.DocumentSubtype, DocumentValidUntil: date(r.DocumentValidUntil),
+				IssuedBy: r.IssuedBy, IssuedOn: date(r.IssuedOn), NIF: r.NIF, NISS: r.NISS, Nationality: r.Nationality,
 				OtherNationality: r.OtherNationality, Origin: r.Origin, OtherOrigin: r.OtherOrigin, Birthplace: r.Birthplace, Phone: r.Phone,
 				Email: r.Email, GuardianSIGO: r.GuardianSIGO, GuardianSchooling: r.GuardianSchooling, PostalCode: r.PostalCode, Street: r.Street, Locality: r.Locality}
 		}
-		return s.prepare("trainees", len(rows), d.problems, func(b *bytes.Buffer) error { return sigo.WriteTrainees(b, rows) })
+		return s.prepare("trainees", len(rows), func(b *bytes.Buffer) error { return sigo.WriteTrainees(b, rows) })
 	})
 	add(s, huma.Operation{OperationID: "get-import", Method: http.MethodGet, Path: "/v1/imports/{id}", Tags: tags,
 		Summary:     "Get a prepared import",
 		Description: "The preview, and once a person confirmed it, what SIGO answered."},
-		"sigo_import", func(ctx context.Context, in *idIn) (*previewOut, error) {
+		true, func(ctx context.Context, in *idIn) (*previewOut, error) {
 			p, err := s.imports.get(in.ID)
 			if err != nil {
 				return nil, err
@@ -292,7 +280,7 @@ func (s *service) importOps() {
 		Description: "The Excel file sigod will send through SIGO's import box, to look at before confirming. Gone once sent: sigod keeps no copy.",
 		Responses: map[string]*huma.Response{"200": {Description: "The import file", Content: map[string]*huma.MediaType{
 			"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}}}},
-		"", func(ctx context.Context, in *idIn) (*fileOut, error) {
+		false, func(ctx context.Context, in *idIn) (*fileOut, error) {
 			p, err := s.imports.get(in.ID)
 			if err != nil {
 				return nil, err
@@ -308,7 +296,7 @@ func (s *service) importOps() {
 		Description: "A person's confirmation, with the approver's token: sigod opens the import's screen in SIGO, chooses the file " +
 			"and clicks Gravar, as a person would, once. It is the one way sigod changes SIGO, and it is not an MCP tool.",
 		Metadata: map[string]any{approve: true}},
-		"", func(ctx context.Context, in *idIn) (*previewOut, error) {
+		false, func(ctx context.Context, in *idIn) (*previewOut, error) {
 			p, err := s.imports.take(in.ID)
 			if err != nil {
 				return nil, err
@@ -319,46 +307,36 @@ func (s *service) importOps() {
 			s.log.Info("sending an import a person confirmed", "kind", p.Kind, "rows", p.Rows, "sha256", p.SHA256)
 			var confirmed [sha256.Size]byte
 			hex.Decode(confirmed[:], []byte(p.SHA256))
-			a, err := s.sigo.Import(ctx, p.Screen, kinds[p.Kind].file, p.file, confirmed)
-			var ans *Answer
+			a, err := s.client.Import(ctx, p.Screen, kinds[p.Kind].file, p.file, confirmed)
+			var ans *web.Answer
 			if err == nil {
-				ans = &Answer{a.Message, a.Question, a.File, a.FileName}
+				ans = &a
 			}
 			return &previewOut{s.imports.finish(p.ID, ans, s.httpError(err))}, nil
 		})
 }
 
 // prepare writes an import file and keeps it as a preview, or answers 422 naming every problem.
-func (s *service) prepare(kind string, rows int, problems sigo.Problems, write func(*bytes.Buffer) error) (*previewOut, error) {
+func (s *service) prepare(kind string, rows int, write func(*bytes.Buffer) error) (*previewOut, error) {
 	var b bytes.Buffer
 	err := write(&b)
-	var ps sigo.Problems
-	if errors.As(err, &ps) {
-		problems = append(problems, ps...)
-	} else if err != nil {
-		return nil, err
-	}
-	if len(problems) > 0 {
+	var problems sigo.Problems
+	if errors.As(err, &problems) {
 		details := make([]error, len(problems))
 		for i, p := range problems {
 			details[i] = &huma.ErrorDetail{Location: locate(p.Field), Message: p.Message}
 		}
 		return nil, huma.Error422UnprocessableEntity("the rows are not ready for SIGO", details...)
 	}
+	if err != nil {
+		return nil, err
+	}
 	return &previewOut{s.imports.add(kind, rows, b.Bytes())}, nil
 }
 
-// dates reads the API's days, noting the ones that are not.
-type dates struct{ problems sigo.Problems }
-
-func (d *dates) day(field, s string) time.Time {
-	if s == "" {
-		return time.Time{}
-	}
-	t, err := time.Parse(time.DateOnly, s)
-	if err != nil {
-		d.problems = append(d.problems, sigo.Problem{Field: field, Message: "is not a day written 2006-01-02"})
-	}
+// date reads a day of the API: huma has checked that it is one, written 2006-01-02. An empty one is the zero time.
+func date(s string) time.Time {
+	t, _ := time.Parse(time.DateOnly, s)
 	return t
 }
 

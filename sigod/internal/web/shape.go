@@ -32,6 +32,14 @@ type TableShape struct {
 	Columns []Column `json:"columns"`
 }
 
+// File is the name of the file that records the shape: its screen's name in lower-case ASCII, words joined by
+// hyphens, such as acoes-de-formacao.json.
+func (s Shape) File() string {
+	return strings.ReplaceAll(strings.ToLower(ascii.Replace(s.Screen)), " ", "-") + ".json"
+}
+
+var ascii = strings.NewReplacer("á", "a", "à", "a", "â", "a", "ã", "a", "é", "e", "ê", "e", "í", "i", "ó", "o", "ô", "o", "õ", "o", "ú", "u", "ç", "c")
+
 var rowIndex = regexp.MustCompile(`:\d+:`)
 
 // Shape returns the page's shape, naming the screen.

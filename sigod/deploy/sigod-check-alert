@@ -2,7 +2,7 @@
 # Tells a person, through Pushover, that sigod check failed, with the end of its output: counts and
 # differences only, as sigod check prints no person's data. DRY_RUN=1 prints the message instead.
 set -eu
-dir=${PUSHOVER_DIR:-$HOME/.config/sigod}
+dir=${PUSHOVER_DIR:-$HOME/.config/sigo} # holds pushover-app and pushover-user
 msg=$(journalctl --user -u sigod-check.service -n 25 --no-pager -o cat | tail -c 900)
 if [ "${DRY_RUN:-}" = 1 ]; then
 	printf '%s\n' "$msg"

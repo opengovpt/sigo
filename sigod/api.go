@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -19,13 +20,30 @@ import (
 	"github.com/septagon-oss/sigo/sigod/internal/web"
 )
 
-const version = "0.1.0"
+// version is the module's version, as go install records it.
+func version() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
+		return bi.Main.Version
+	}
+	return "(devel)"
+}
+
+// instructions tell an AI how sigod's tools fit together.
+const instructions = `These tools work in SIGO, the Portuguese state system for training actions, trainees and their certificates, for one training entity, with that entity's account.
+
+Reads answer from SIGO at once. Finding trainees or enrolments needs one of their numbers or a name. A result with "partial": true may miss rows: narrow the filters. sigo_get_list gives SIGO's code lists, such as the CNAEF areas, countries, concelhos and funding systems, whose codes the imports take.
+
+To add modules, courses, training actions or trainees to SIGO, prepare an import. sigod checks every row and answers with each problem, named by its field, or with a preview. Nothing reaches SIGO until a person confirms the preview with their own token at its confirm address: no tool can confirm. Give the person the preview's id and the addresses of its file and of its confirmation, and let them decide. sigo_get_import then shows whether the import was sent and what SIGO answered.
+
+Enrolments and results cannot be imported: a person types them in SIGO.`
 
 // maxBody is the most a request body may hold, over HTTP and over MCP: about 2,500 trainees.
 const maxBody = 1 << 20
 
 // Errors never repeat what was sent: a value may be a person's NIF, name or birth date.
 func init() {
+	// sigod always answers a list, empty or not: saying so keeps the schemas plain for every AI platform.
+	huma.DefaultArrayNullable = false
 	newError := huma.NewError
 	huma.NewError = func(status int, msg string, errs ...error) huma.StatusError {
 		for _, e := range errs {
@@ -42,7 +60,7 @@ func init() {
 // this code and, unless it changes SIGO, an MCP tool with the same input. Two tokens open it: the reader's
 // reads and prepares imports; the approver's, a person's, also confirms them. MCP takes only the reader's.
 type service struct {
-	sigo             *web.Client
+	client           *web.Client
 	imports          *previews
 	reader, approver string
 	api              huma.API
@@ -50,9 +68,9 @@ type service struct {
 	log              *slog.Logger
 }
 
-func newService(sigo *web.Client, reader, approver string, log *slog.Logger) (*service, http.Handler) {
+func newService(client *web.Client, reader, approver string, log *slog.Logger) (*service, http.Handler) {
 	mux := http.NewServeMux()
-	config := huma.DefaultConfig("sigod", version)
+	config := huma.DefaultConfig("sigod", version())
 	config.Info.Description = "SIGO's work for one training entity, as an API. Reads answer at once. " +
 		"An import answers with a preview, and is sent to SIGO, through SIGO's own Excel import, only when a person confirms it."
 	config.Info.License = &huma.License{Name: "Apache-2.0", URL: "https://www.apache.org/licenses/LICENSE-2.0"}
@@ -61,8 +79,8 @@ func newService(sigo *web.Client, reader, approver string, log *slog.Logger) (*s
 		"bearer": {Type: "http", Scheme: "bearer", Description: "The reader's token, or the approver's to confirm an import."},
 	}
 	config.Security = []map[string][]string{{"bearer": {}}}
-	s := &service{sigo: sigo, imports: newPreviews(), reader: reader, approver: approver, log: log,
-		api: humago.New(mux, config), mcp: mcp.NewServer(&mcp.Implementation{Name: "sigod", Version: version}, nil)}
+	s := &service{client: client, imports: newPreviews(), reader: reader, approver: approver, log: log,
+		api: humago.New(mux, config), mcp: mcp.NewServer(&mcp.Implementation{Name: "sigod", Version: version()}, &mcp.ServerOptions{Instructions: instructions})}
 	s.api.UseMiddleware(s.authorize)
 	s.reads()
 	s.importOps()
@@ -134,15 +152,15 @@ func (s *service) logRequests(h http.Handler) http.Handler {
 	})
 }
 
-// add registers an operation as an HTTP endpoint and, when tool is not empty, as an MCP tool whose input is
-// the operation's query parameters, or its body.
-func add[I, O any](s *service, op huma.Operation, tool string, run func(context.Context, *I) (*O, error)) {
+// add registers an operation as an HTTP endpoint and, when tool is set, as the MCP tool sigo_<operation id>,
+// whose input is the operation's parameters or its body, and whose output is its body.
+func add[I, O any](s *service, op huma.Operation, tool bool, run func(context.Context, *I) (*O, error)) {
 	op.MaxBodyBytes = maxBody
 	huma.Register(s.api, op, func(ctx context.Context, in *I) (*O, error) {
 		out, err := run(ctx, in)
 		return out, s.httpError(err)
 	})
-	if tool == "" {
+	if !tool {
 		return
 	}
 	t := reflect.TypeFor[I]()
@@ -151,10 +169,15 @@ func add[I, O any](s *service, op huma.Operation, tool string, run func(context.
 		t = body.Type
 	}
 	reg := s.api.OpenAPI().Components.Schemas
-	schema := inline(reg, t)
-	rules := reg.Schema(t, false, t.Name())
-	s.mcp.AddTool(&mcp.Tool{Name: tool, Title: op.Summary, Description: op.Description, InputSchema: schema,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: op.Method == http.MethodGet, OpenWorldHint: new(true)}},
+	// huma names a body schema after its operation, unless its type has a name.
+	in, out := op.OperationID+"Request", op.OperationID+"Response"
+	rules := reg.Schema(t, false, in)
+	result, _ := reflect.TypeFor[O]().FieldByName("Body")
+	read := op.Method == http.MethodGet
+	// No tool changes SIGO: reads read it, and a prepared import waits for a person.
+	s.mcp.AddTool(&mcp.Tool{Name: "sigo_" + strings.ReplaceAll(op.OperationID, "-", "_"), Title: op.Summary, Description: op.Description,
+		InputSchema: inline(reg, t, in), OutputSchema: inline(reg, result.Type, out),
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: read, IdempotentHint: read, DestructiveHint: new(false), OpenWorldHint: new(true)}},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			in := new(I)
 			target := any(in)
@@ -222,9 +245,9 @@ func (s *service) httpError(err error) error {
 }
 
 // inline is the JSON Schema of t with every reference written out, as MCP clients need it.
-func inline(reg huma.Registry, t reflect.Type) map[string]any {
+func inline(reg huma.Registry, t reflect.Type, hint string) map[string]any {
 	var m map[string]any
-	b, _ := json.Marshal(reg.Schema(t, false, t.Name()))
+	b, _ := json.Marshal(reg.Schema(t, false, hint))
 	json.Unmarshal(b, &m)
 	defs := reg.Map()
 	var walk func(any, int) any

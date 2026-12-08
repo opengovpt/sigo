@@ -3,11 +3,12 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -139,23 +140,35 @@ type enrolmentsIn struct {
 }
 
 type listIn struct {
-	Name string `path:"name" json:"name" enum:"areas,assessments,concelhos,countries,districts,documentSubtypes,documentTypes,funding,issuers,regimes,scales,schooling,sexes" doc:"Which of SIGO's lists."`
+	Name listName `path:"name" json:"name" doc:"Which of SIGO's lists."`
 }
 
-var lists = map[string]func() []sigo.Code{
+// lists are SIGO's lists the API serves, by name.
+var lists = map[string][]sigo.Code{
 	"areas":            sigo.Areas,
-	"assessments":      func() []sigo.Code { return sigo.Assessments },
-	"concelhos":        func() []sigo.Code { return sigo.Concelhos },
-	"countries":        func() []sigo.Code { return sigo.Countries },
-	"districts":        func() []sigo.Code { return sigo.Districts },
-	"documentSubtypes": func() []sigo.Code { return sigo.DocumentSubtypes },
-	"documentTypes":    func() []sigo.Code { return sigo.DocumentTypes },
-	"funding":          func() []sigo.Code { return sigo.Funding },
-	"issuers":          func() []sigo.Code { return sigo.Issuers },
-	"regimes":          func() []sigo.Code { return sigo.Regimes },
-	"scales":           func() []sigo.Code { return sigo.Scales },
-	"schooling":        func() []sigo.Code { return sigo.Schooling },
-	"sexes":            func() []sigo.Code { return sigo.Sexes },
+	"assessments":      sigo.Assessments,
+	"concelhos":        sigo.Concelhos,
+	"countries":        sigo.Countries,
+	"documentSubtypes": sigo.DocumentSubtypes,
+	"documentTypes":    sigo.DocumentTypes,
+	"funding":          sigo.Funding,
+	"issuers":          sigo.Issuers,
+	"regimes":          sigo.Regimes,
+	"scales":           sigo.Scales,
+	"schooling":        sigo.Schooling,
+	"sexes":            sigo.Sexes,
+}
+
+// listName is the name of one of the lists; its schema enumerates them.
+type listName string
+
+func (listName) Schema(huma.Registry) *huma.Schema {
+	names := slices.Sorted(maps.Keys(lists))
+	enum := make([]any, len(names))
+	for i, n := range names {
+		enum[i] = n
+	}
+	return &huma.Schema{Type: huma.TypeString, Enum: enum}
 }
 
 func (s *service) reads() {
@@ -163,12 +176,13 @@ func (s *service) reads() {
 	add(s, huma.Operation{OperationID: "list-modules", Method: http.MethodGet, Path: "/v1/modules", Tags: tags,
 		Summary:     "List the entity's modules",
 		Description: "Every module on SIGO's screen Módulos, active or not."},
-		"sigo_modules", func(ctx context.Context, _ *noInput) (*modulesOut, error) {
+		true, func(ctx context.Context, _ *noInput) (*modulesOut, error) {
 			r, err := s.search(ctx, "Módulos", nil, "tcCodigo", "tcDesig", "tcAreasFormacao", "tcTipoAvaliacao", "tcDuracao", "tcActivo")
 			if err != nil {
 				return nil, err
 			}
 			out := &modulesOut{}
+			out.Body.Modules = make([]Module, 0, len(r.rows))
 			for _, c := range r.rows {
 				out.Body.Modules = append(out.Body.Modules, Module{c[0], c[1], c[2], assessment(c[3]), minutes(c[4]), c[5] == "true"})
 			}
@@ -178,14 +192,15 @@ func (s *service) reads() {
 	add(s, huma.Operation{OperationID: "list-courses", Method: http.MethodGet, Path: "/v1/courses", Tags: tags,
 		Summary:     "List the entity's courses",
 		Description: "Every course on SIGO's screen Cursos, with its modules' codes."},
-		"sigo_courses", func(ctx context.Context, _ *noInput) (*coursesOut, error) {
+		true, func(ctx context.Context, _ *noInput) (*coursesOut, error) {
 			r, err := s.search(ctx, "Cursos", nil, "tcCodigo", "tcDesig", "tcAreasFormacao", "tcModulos", "tcDuracao", "tcModulosInactivos", "tcNotaFinal", "tcActivo")
 			if err != nil {
 				return nil, err
 			}
 			out := &coursesOut{}
+			out.Body.Courses = make([]Course, 0, len(r.rows))
 			for _, c := range r.rows {
-				var mods []string
+				mods := []string{}
 				for _, m := range strings.Split(c[3], ",") {
 					if m = strings.TrimSpace(m); m != "" {
 						mods = append(mods, m)
@@ -199,18 +214,16 @@ func (s *service) reads() {
 		})
 	add(s, huma.Operation{OperationID: "list-actions", Method: http.MethodGet, Path: "/v1/actions", Tags: tags,
 		Summary: "Find the entity's training actions",
-		Description: "The actions on SIGO's screen Ações de Formação. SIGO shows at most about a hundred: " +
+		Description: "The actions on SIGO's screen Ações de Formação. SIGO shows at most 110: " +
 			"when partial is true, narrow the search by code or start dates."},
-		"sigo_actions", func(ctx context.Context, in *actionsIn) (*actionsOut, error) {
-			f, err := filters(map[string]string{"form1:tfCodAdministrativo": in.Code}, map[string]string{"form1:dtInicioDe": in.From, "form1:dtInicioA": in.To})
-			if err != nil {
-				return nil, err
-			}
+		true, func(ctx context.Context, in *actionsIn) (*actionsOut, error) {
+			f := filters(map[string]string{"form1:tfCodAdministrativo": in.Code}, map[string]string{"form1:dtInicioDe": in.From, "form1:dtInicioA": in.To})
 			r, err := s.search(ctx, "Ações de Formação", f, "tableColumn1", "tableColumn3", "tableColumn31", "tableColumnDtIni", "tableColumnDtFim", "tableColumn6", "tableColumn7")
 			if err != nil {
 				return nil, err
 			}
 			out := &actionsOut{}
+			out.Body.Actions = make([]Action, 0, len(r.rows))
 			for _, c := range r.rows {
 				a := Action{Code: c[0], Entity: c[1], Promoter: c[2], Start: day(c[3]), End: day(c[4]), Plan: c[5], State: c[6]}
 				if d, state, ok := strings.Cut(c[6], " - "); ok && slashDay.MatchString(d) {
@@ -225,12 +238,9 @@ func (s *service) reads() {
 		Summary: "Find a trainee",
 		Description: "The people SIGO's screen Formandos e Inscrições finds by SIGO number, NIF, document or name: " +
 			"one of these is needed. An empty list means SIGO does not know the person as the entity's trainee."},
-		"sigo_find_trainees", func(ctx context.Context, in *traineesIn) (*traineesOut, error) {
-			f, err := filters(map[string]string{"form1:tfSigo": in.SIGO, "form1:tfNif": in.NIF, "form1:tfNDocumento": in.Document, "form1:tfNome": in.Name},
+		true, func(ctx context.Context, in *traineesIn) (*traineesOut, error) {
+			f := filters(map[string]string{"form1:tfSigo": in.SIGO, "form1:tfNif": in.NIF, "form1:tfNDocumento": in.Document, "form1:tfNome": in.Name},
 				map[string]string{"form1:dtNascimento": in.BirthDate})
-			if err != nil {
-				return nil, err
-			}
 			if !anyOf(f, "form1:tfSigo", "form1:tfNif", "form1:tfNDocumento", "form1:tfNome") {
 				return nil, huma.Error400BadRequest("name a person: sigo, nif, document or name")
 			}
@@ -239,6 +249,7 @@ func (s *service) reads() {
 				return nil, err
 			}
 			out := &traineesOut{}
+			out.Body.Trainees = make([]Trainee, 0, len(r.rows))
 			for _, c := range r.rows {
 				out.Body.Trainees = append(out.Body.Trainees, Trainee{c[0], c[1], c[2], c[3], day(c[4])})
 			}
@@ -249,12 +260,9 @@ func (s *service) reads() {
 		Summary: "Find enrolments",
 		Description: "The enrolments SIGO's screen Gestão de Inscrições finds by person, action or enrolment dates: " +
 			"one of sigo, document, name or action is needed."},
-		"sigo_find_enrolments", func(ctx context.Context, in *enrolmentsIn) (*enrolmentsOut, error) {
-			f, err := filters(map[string]string{"form1:tfNrSigo": in.SIGO, "form1:tfNDocumentoIdent": in.Document, "form1:tfNome": in.Name, "form1:tfCodAdmin": in.Action},
+		true, func(ctx context.Context, in *enrolmentsIn) (*enrolmentsOut, error) {
+			f := filters(map[string]string{"form1:tfNrSigo": in.SIGO, "form1:tfNDocumentoIdent": in.Document, "form1:tfNome": in.Name, "form1:tfCodAdmin": in.Action},
 				map[string]string{"form1:dtIniInscricao": in.From, "form1:dtFimInscricao": in.To})
-			if err != nil {
-				return nil, err
-			}
 			if !anyOf(f, "form1:tfNrSigo", "form1:tfNDocumentoIdent", "form1:tfNome", "form1:tfCodAdmin") {
 				return nil, huma.Error400BadRequest("name a person or an action: sigo, document, name or action")
 			}
@@ -263,6 +271,7 @@ func (s *service) reads() {
 				return nil, err
 			}
 			out := &enrolmentsOut{}
+			out.Body.Enrolments = make([]Enrolment, 0, len(r.rows))
 			for _, c := range r.rows {
 				out.Body.Enrolments = append(out.Body.Enrolments, Enrolment{c[0], c[1], c[2], c[3], day(c[4]), c[5], c[6], c[7]})
 			}
@@ -272,13 +281,9 @@ func (s *service) reads() {
 	add(s, huma.Operation{OperationID: "get-list", Method: http.MethodGet, Path: "/v1/lists/{name}", Tags: tags,
 		Summary:     "Get one of SIGO's code lists",
 		Description: "The codes SIGO's imports take, such as countries, concelhos or funding systems, with their names. Read from sigod, not from SIGO."},
-		"sigo_list", func(ctx context.Context, in *listIn) (*listOut, error) {
-			l, ok := lists[in.Name]
-			if !ok {
-				return nil, huma.Error404NotFound("no list " + in.Name)
-			}
+		true, func(ctx context.Context, in *listIn) (*listOut, error) {
 			out := &listOut{}
-			out.Body.Codes = l()
+			out.Body.Codes = lists[string(in.Name)]
 			return out, nil
 		})
 }
@@ -290,7 +295,7 @@ type found struct {
 
 // search runs a screen's search and returns, for each row, the cells of the named columns, in that order.
 func (s *service) search(ctx context.Context, screen string, filters map[string]string, columns ...string) (found, error) {
-	r, err := s.sigo.Search(ctx, screen, filters)
+	r, err := s.client.Search(ctx, screen, filters)
 	if err != nil {
 		return found{}, err
 	}
@@ -317,9 +322,9 @@ func (s *service) search(ctx context.Context, screen string, filters map[string]
 	return out, nil
 }
 
-// filters joins text filters and date filters (2006-01-02, written for SIGO as 2006/01/02), leaving out
-// the empty ones.
-func filters(text, dates map[string]string) (map[string]string, error) {
+// filters joins text filters and date filters (2006-01-02, which huma has checked, written for SIGO as
+// 2006/01/02), leaving out the empty ones.
+func filters(text, dates map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range text {
 		if v = strings.TrimSpace(v); v != "" {
@@ -327,16 +332,11 @@ func filters(text, dates map[string]string) (map[string]string, error) {
 		}
 	}
 	for k, v := range dates {
-		if v == "" {
-			continue
+		if v != "" {
+			out[k] = date(v).Format("2006/01/02")
 		}
-		t, err := time.Parse(time.DateOnly, v)
-		if err != nil {
-			return nil, huma.Error400BadRequest("a date is not a day written 2006-01-02")
-		}
-		out[k] = t.Format("2006/01/02")
 	}
-	return out, nil
+	return out
 }
 
 // anyOf is whether the filters hold any of these fields, once blanks are left out.

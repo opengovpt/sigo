@@ -1,73 +1,11 @@
 package sigo
 
 import (
-	"errors"
-	"slices"
 	"testing"
 	"time"
 )
 
 func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
-
-// action returns a valid action with two trainees, one of them assessed.
-// Every number in it is made up; the check digits are computed.
-func action() Action {
-	return Action{
-		Entity: Entity{Name: "Exemplo Formação, Lda.", Acronym: "EXF", NIPC: "512345678", Place: "Braga"},
-		Course: "Segurança e saúde no trabalho",
-		Area:   "862",
-		Regime: "Pós-laboral",
-		Start:  day(2026, 3, 2),
-		End:    day(2026, 3, 13),
-		Modules: []Module{
-			{Name: "Riscos profissionais", Hours: 12.5},
-			{Name: "Equipamentos de proteção", Hours: 12.5},
-		},
-		Enrolments: []Enrolment{
-			{
-				Trainee: Trainee{
-					FullName:     "Ana Exemplo Teste",
-					BirthDate:    day(1990, 5, 17),
-					Birthplace:   "Guimarães",
-					IDType:       CC,
-					IDNumber:     "12345678 9 ZY3",
-					IDValidUntil: day(2030, 1, 31),
-					NIF:          "123456789",
-					PostalCode:   "4700-123",
-					Schooling:    "12.º ano",
-				},
-				WorkStatus: "Empregado por conta de outrem",
-				Result:     &Result{Passed: true, ModuleGrades: map[string]string{"Riscos profissionais": "16", "Equipamentos de proteção": "17"}},
-			},
-			{
-				Trainee: Trainee{
-					FullName:     "Rui Exemplo dos Testes",
-					BirthDate:    day(1985, 11, 2),
-					Birthplace:   "Lisboa",
-					IDType:       Passport,
-					IDNumber:     "X1234567",
-					IDValidUntil: day(2028, 6, 30),
-					PostalCode:   "1000-001",
-					Schooling:    "Licenciatura",
-				},
-				WorkStatus: "Desempregado",
-			},
-		},
-	}
-}
-
-func fields(t *testing.T, err error) []string {
-	t.Helper()
-	var p Problems
-	if !errors.As(err, &p) {
-		t.Fatalf("want Problems, got %v", err)
-	}
-	var f []string
-	for _, x := range p {
-		f = append(f, x.Field)
-	}
-	return f
-}
 
 func TestValidNIF(t *testing.T) {
 	for _, tc := range []struct {
@@ -154,92 +92,16 @@ func TestValidFullName(t *testing.T) {
 	}
 }
 
-func TestValidateAcceptsAValidAction(t *testing.T) {
-	if err := action().Validate(); err != nil {
-		t.Fatal(err)
+func TestAreas(t *testing.T) {
+	if a, ok := Find(Areas, "481"); !ok || a.Name != "Ciências informáticas" {
+		t.Errorf("481 is %+v, %v", a, ok)
 	}
-}
-
-func TestValidateReportsEveryProblemAtOnce(t *testing.T) {
-	a := action()
-	a.Entity.NIPC = "512345679"
-	a.Area = "999X"
-	a.Regime = ""
-	a.End = day(2026, 3, 1)
-	a.Modules = append(a.Modules, Module{Name: "Riscos profissionais", Hours: 0})
-	tr := &a.Enrolments[0].Trainee
-	tr.FullName = "Ana M. Pereira"
-	tr.IDNumber = "12345678 9 ZY4"
-	tr.NIF = "123456780"
-	tr.PostalCode = "4700123"
-	a.Enrolments[0].Result.ModuleGrades["Primeiros socorros"] = "15"
-	a.Enrolments[1].Trainee.IDType = ""
-	a.Enrolments[1].WorkStatus = ""
-
-	want := []string{
-		"Entity.NIPC",
-		"Area",
-		"Regime",
-		"End",
-		"Modules[2].Name",
-		"Modules[2].Hours",
-		"Enrolments[0].Trainee.FullName",
-		"Enrolments[0].Trainee.IDNumber",
-		"Enrolments[0].Trainee.NIF",
-		"Enrolments[0].Trainee.PostalCode",
-		"Enrolments[0].Result.ModuleGrades",
-		"Enrolments[1].Trainee.IDType",
-		"Enrolments[1].WorkStatus",
+	if _, ok := Find(Areas, "482 "); ok {
+		t.Error(`"482 " was found`)
 	}
-	if got := fields(t, a.Validate()); !slices.Equal(got, want) {
-		t.Errorf("problems on\n%v\nwant\n%v", got, want)
-	}
-}
-
-func TestValidateRequiresEveryField(t *testing.T) {
-	got := fields(t, Action{Enrolments: []Enrolment{{}}}.Validate())
-	want := []string{
-		"Entity.Name", "Entity.Acronym", "Entity.Place", "Entity.NIPC",
-		"Course", "Area", "Regime", "Start", "End", "Modules",
-		"Enrolments[0].Trainee.FullName", "Enrolments[0].Trainee.BirthDate",
-		"Enrolments[0].Trainee.Birthplace", "Enrolments[0].Trainee.IDType",
-		"Enrolments[0].Trainee.IDValidUntil", "Enrolments[0].Trainee.PostalCode",
-		"Enrolments[0].Trainee.Schooling", "Enrolments[0].WorkStatus",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("problems on\n%v\nwant\n%v", got, want)
-	}
-}
-
-func TestIDDocumentMustBeValidOnTheLastDay(t *testing.T) {
-	a := action()
-	a.Enrolments[0].Trainee.IDValidUntil = a.End // valid through the last day
-	if err := a.Validate(); err != nil {
-		t.Fatalf("valid on the last day: %v", err)
-	}
-	a.Enrolments[0].Trainee.IDValidUntil = a.End.AddDate(0, 0, -1)
-	if got := fields(t, a.Validate()); !slices.Equal(got, []string{"Enrolments[0].Trainee.IDValidUntil"}) {
-		t.Errorf("expired the day before: problems on %v", got)
-	}
-}
-
-func TestDatesInOrder(t *testing.T) {
-	a := action()
-	a.End = a.Start // a one-day action
-	a.Enrolments[0].Trainee.BirthDate = a.Start
-	if got := fields(t, a.Validate()); !slices.Equal(got, []string{"Enrolments[0].Trainee.BirthDate"}) {
-		t.Errorf("problems on %v", got)
-	}
-}
-
-func TestAreaName(t *testing.T) {
-	if name, ok := AreaName("481"); !ok || name != "Ciências informáticas" {
-		t.Errorf("AreaName(481) = %q, %v", name, ok)
-	}
-	if _, ok := AreaName("482 "); ok {
-		t.Error("a code with a trailing space must not match")
-	}
-	if len(areas) != 116 {
-		t.Errorf("Portaria 256/2005 lists 116 codes, got %d", len(areas))
+	for i := 1; i < len(Areas); i++ {
+		if Areas[i-1].Code >= Areas[i].Code {
+			t.Errorf("%s comes before %s", Areas[i-1].Code, Areas[i].Code)
+		}
 	}
 }

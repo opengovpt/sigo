@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/septagon-oss/sigo/sigod/internal/fake"
@@ -83,6 +84,9 @@ func TestReadsTakeTheReadersToken(t *testing.T) {
 	if code, _ := call(t, "GET", api+"/v1/lists/concelhos", reader, nil); code != 200 {
 		t.Errorf("a list: %d", code)
 	}
+	if code, _ := call(t, "GET", api+"/v1/lists/districts", reader, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("a list that is not one: %d", code)
+	}
 }
 
 func TestATraineeIsFoundByOneOfTheirNumbersAndNotLogged(t *testing.T) {
@@ -103,19 +107,11 @@ func TestATraineeIsFoundByOneOfTheirNumbersAndNotLogged(t *testing.T) {
 	}
 }
 
-type withToken struct{ token string }
-
-func (w withToken) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+w.token)
-	return http.DefaultTransport.RoundTrip(r)
-}
-
 func mcpSession(t *testing.T, api string) *mcp.ClientSession {
 	t.Helper()
 	c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	cs, err := c.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: api + "/mcp",
-		HTTPClient: &http.Client{Transport: withToken{reader}}}, nil)
+		HTTPClient: &http.Client{Transport: withBearer{reader}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +148,7 @@ func TestAnImportReachesSIGOOnlyWhenAPersonConfirms(t *testing.T) {
 		names = append(names, tl.Name)
 	}
 	slices.Sort(names)
-	want := []string{"sigo_actions", "sigo_courses", "sigo_find_enrolments", "sigo_find_trainees", "sigo_import", "sigo_list", "sigo_modules",
+	want := []string{"sigo_find_enrolments", "sigo_find_trainees", "sigo_get_import", "sigo_get_list", "sigo_list_actions", "sigo_list_courses", "sigo_list_modules",
 		"sigo_prepare_actions_import", "sigo_prepare_courses_import", "sigo_prepare_modules_import", "sigo_prepare_trainees_import"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("MCP tools %q, want %q", names, want)
@@ -295,5 +291,109 @@ func TestMCPArgumentsMeetTheSameRules(t *testing.T) {
 	res, err := mcpSession(t, api).CallTool(context.Background(), &mcp.CallToolParams{Name: "sigo_prepare_modules_import", Arguments: map[string]any{"rows": rows}})
 	if err != nil || !res.IsError {
 		t.Fatalf("5001 rows over MCP: %v %+v", err, res != nil && !res.IsError)
+	}
+}
+
+// An AI learns from the server how the tools fit together, and each tool says what it returns and that it
+// changes nothing in SIGO; what the tools return matches what they say.
+func TestMCPDescribesItselfAndKeepsItsWord(t *testing.T) {
+	_, api, _ := testAPI(t)
+	cs := mcpSession(t, api)
+	ctx := context.Background()
+	if in := cs.InitializeResult().Instructions; !strings.Contains(in, "no tool can confirm") {
+		t.Errorf("instructions: %q", in)
+	}
+	schemas := map[string]*jsonschema.Resolved{}
+	for tool, err := range cs.Tools(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		a := tool.Annotations
+		if a == nil || a.DestructiveHint == nil || *a.DestructiveHint || tool.Description == "" || tool.OutputSchema == nil {
+			t.Errorf("%s: annotations %+v, output schema %v", tool.Name, a, tool.OutputSchema != nil)
+			continue
+		}
+		if a.ReadOnlyHint != !strings.HasPrefix(tool.Name, "sigo_prepare_") {
+			t.Errorf("%s: read-only %v", tool.Name, a.ReadOnlyHint)
+		}
+		in, _ := json.Marshal(tool.InputSchema)
+		if field, ok := map[string]string{"sigo_prepare_modules_import": `"assessment"`, "sigo_prepare_courses_import": `"finalGrade"`,
+			"sigo_prepare_actions_import": `"regime"`, "sigo_prepare_trainees_import": `"birthDate"`}[tool.Name]; ok && !strings.Contains(string(in), field) {
+			t.Errorf("%s takes another tool's rows: %s", tool.Name, in)
+		}
+		b, _ := json.Marshal(tool.OutputSchema)
+		var s jsonschema.Schema
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		if schemas[tool.Name], err = s.Resolve(nil); err != nil {
+			t.Fatalf("%s: %v", tool.Name, err)
+		}
+	}
+	module := map[string]any{"code": "M01", "area": "345", "name": "Deveres", "assessment": "QT", "minutes": 90}
+	calls := []struct {
+		tool string
+		args map[string]any
+	}{
+		{"sigo_list_modules", nil}, {"sigo_list_courses", nil}, {"sigo_list_actions", nil},
+		{"sigo_find_trainees", map[string]any{"nif": "123456789"}}, {"sigo_find_enrolments", map[string]any{"sigo": "1000001"}},
+		{"sigo_get_list", map[string]any{"name": "regimes"}}, {"sigo_prepare_modules_import", map[string]any{"rows": []any{module}}},
+	}
+	for _, c := range calls {
+		res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil || res.IsError || res.StructuredContent == nil {
+			t.Fatalf("%s: %v %+v", c.tool, err, res)
+		}
+		var out any
+		json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
+		if err := schemas[c.tool].Validate(out); err != nil {
+			t.Errorf("%s returned what its schema does not allow: %v", c.tool, err)
+		}
+		if c.tool == "sigo_prepare_modules_import" {
+			id := out.(map[string]any)["id"]
+			res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "sigo_get_import", Arguments: map[string]any{"id": id}})
+			if err != nil || res.IsError {
+				t.Fatalf("sigo_get_import: %v %+v", err, res)
+			}
+			json.Unmarshal([]byte(res.Content[0].(*mcp.TextContent).Text), &out)
+			if err := schemas["sigo_get_import"].Validate(out); err != nil {
+				t.Errorf("sigo_get_import returned what its schema does not allow: %v", err)
+			}
+		}
+	}
+}
+
+// sigod mcp offers a running sigod's tools and instructions to AIs that start their tools as programs.
+func TestTheStdioRelayOffersTheSameTools(t *testing.T) {
+	_, api, _ := testAPI(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	serverSide, clientSide := mcp.NewInMemoryTransports()
+	go relay(ctx, api+"/mcp", reader, serverSide)
+	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, clientSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	direct := mcpSession(t, api)
+	names := func(cs *mcp.ClientSession) (out []string) {
+		for tool, err := range cs.Tools(ctx, nil) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, tool.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+	if got, want := names(cs), names(direct); len(got) == 0 || !slices.Equal(got, want) {
+		t.Fatalf("the relay offers %q, sigod %q", got, want)
+	}
+	if cs.InitializeResult().Instructions != direct.InitializeResult().Instructions {
+		t.Error("the relay lost the instructions")
+	}
+	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "sigo_list_modules"})
+	if err != nil || res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "UFCD01") {
+		t.Fatalf("a read through the relay: %v %+v", err, res)
 	}
 }

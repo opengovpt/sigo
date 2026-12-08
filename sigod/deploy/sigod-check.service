@@ -8,7 +8,5 @@ OnFailure=sigod-check-alert.service
 
 [Service]
 Type=oneshot
-Environment=TMPDIR=%h/.cache/sigod
-ExecStartPre=/usr/bin/mkdir -p %h/.cache/sigod
 ExecStart=/usr/bin/sops exec-env %h/.config/sigo/sigo.env "%h/.local/bin/sigod check"
 TimeoutStartSec=15min

@@ -33,7 +33,7 @@ if errors.As(err, &problems) {
 }
 // Trainees[0].DocumentNumber is not a valid Cartão de Cidadão number
 // Trainees[0].NIF is not a valid NIF
-// Trainees[0].Birthplace required for a person born in Portugal
+// Trainees[0].Birthplace is required for a person born in Portugal
 ```
 
 - **Import files.** `WriteModules`, `WriteCourses`, `WriteActions` and `WriteTrainees` write the Excel
@@ -41,27 +41,25 @@ if errors.As(err, &problems) {
   Inscrições. They check every row against SIGO's rules and code lists, and write nothing if any row is
   wrong. `Problems` lists every problem at once, each with a field path. `Templates` returns each file's
   sheets and headers as SIGO's own templates have them.
-- **Code lists.** Countries, districts, concelhos, document types and subtypes, issuers, funding systems,
-  schooling, regimes, assessments, scales, and the CNAEF areas (`Areas`, Portaria 256/2005).
-  `lists_gen.go` is generated from SIGO's templates by `internal/genlists`.
-- **Checks.** `ValidNIF`, `ValidCC` (the Cartão de Cidadão check digits), `ValidPostalCode`,
-  `ValidFullName`, and `Action.Validate` for a whole action: the dates are in order, and each identity
-  document is still valid on the action's last day.
-- **What SIGO cannot import.** `EntrySheet` lists, screen by screen, what a person types in for an action:
-  enrolments, plans and results. `NewCertificate` fills the fields of the certificate model of
-  Portaria 474/2010.
+- **Code lists.** Countries, concelhos, document types and subtypes, issuers, funding systems, schooling,
+  regimes, assessments, scales, and the CNAEF areas of
+  [Portaria n.º 256/2005](https://diariodarepublica.pt/dr/detalhe/portaria/256-2005-572672) (`Areas`).
+  Each is a `[]Code`, and `Find` looks a code up. `lists_gen.go` is generated from SIGO's templates by
+  `internal/genlists`.
+- **Checks.** `ValidNIF`, `ValidCC` (the Cartão de Cidadão check digits), `ValidPostalCode` and
+  `ValidFullName`.
 
 ## sigod
 
 | What | HTTP | MCP tool |
 |---|---|---|
-| The entity's modules, courses | `GET /v1/modules`, `GET /v1/courses` | `sigo_modules`, `sigo_courses` |
-| Training actions, by code or start date | `GET /v1/actions` | `sigo_actions` |
+| The entity's modules, courses | `GET /v1/modules`, `GET /v1/courses` | `sigo_list_modules`, `sigo_list_courses` |
+| Training actions, by code or start date | `GET /v1/actions` | `sigo_list_actions` |
 | A trainee, by SIGO number, NIF, document or name | `GET /v1/trainees` | `sigo_find_trainees` |
 | Enrolments, by trainee, action or dates | `GET /v1/enrolments` | `sigo_find_enrolments` |
-| One of SIGO's code lists | `GET /v1/lists/{name}` | `sigo_list` |
+| One of SIGO's code lists | `GET /v1/lists/{name}` | `sigo_get_list` |
 | Prepare an import of modules, courses, actions or trainees | `POST /v1/imports/{kind}` | `sigo_prepare_{kind}_import` |
-| A prepared import, and SIGO's answer | `GET /v1/imports/{id}` | `sigo_import` |
+| A prepared import, and SIGO's answer | `GET /v1/imports/{id}` | `sigo_get_import` |
 | The file of a prepared import, to look at | `GET /v1/imports/{id}/file` | |
 | **Confirm an import: the one change** | `POST /v1/imports/{id}/confirm` | none |
 
@@ -94,16 +92,37 @@ prints the same document, and `sigod openapi -3.0` prints it as OpenAPI 3.0 for 
 **Bearer Token**, and use the reader's token. Client generators such as `oapi-codegen` take the same
 document.
 
-### AIs (MCP)
+### AIs
 
-sigod serves MCP over streamable HTTP at `/mcp`, and accepts the reader's token there. For Claude Code:
+Every operation except the confirmation is also an MCP tool, named `sigo_` and the operation's id. Each
+tool has the operation's input and output schemas, and is marked as changing nothing in SIGO. The
+server's instructions tell an AI how the tools fit together. An AI can read and prepare imports. It
+cannot confirm one: no tool confirms, and `/mcp` refuses the approver's token. Give AIs the reader's
+token. There are three ways in:
 
-```sh
-claude mcp add --transport http sigo http://127.0.0.1:8080/mcp --header "Authorization: Bearer $SIGOD_TOKEN"
-```
+- **MCP over HTTP**, at `/mcp`, for clients that take an address and a header. For Claude Code:
 
-An AI can read and prepare imports. It cannot confirm one: no MCP tool confirms, and `/mcp` refuses the
-approver's token.
+  ```sh
+  claude mcp add --transport http sigo http://127.0.0.1:8080/mcp --header "Authorization: Bearer $SIGOD_TOKEN"
+  ```
+
+- **MCP over stdio**, for clients that start their tools as programs, such as Claude Desktop, Cursor,
+  VS Code, Gemini CLI or Codex. `sigod mcp` offers a running sigod's tools on stdin and stdout. It takes
+  the reader's token from `SIGOD_TOKEN`, and needs no SIGO account. Most clients read this shape; VS Code
+  names the key `servers`:
+
+  ```json
+  {"mcpServers": {"sigo": {"command": "sigod", "args": ["mcp", "-url", "http://127.0.0.1:8080/mcp"],
+    "env": {"SIGOD_TOKEN": "…"}}}}
+  ```
+
+- **OpenAPI actions**, for platforms that build tools from an OpenAPI document, such as custom GPTs.
+  `sigod openapi -server https://sigod.example.org` prints the document with sigod's public address.
+  Set the authentication to an API key of type Bearer, with the reader's token. The confirmation is in
+  the document, and sigod refuses it with that token.
+
+An AI run by a provider sees what the tools return, including trainees' names and numbers. Before you
+connect one, check that the entity's data protection rules allow that provider to see them.
 
 ### Imports: a preview, then a person
 
@@ -124,8 +143,9 @@ curl -X POST -H "Authorization: Bearer $SIGOD_APPROVER_TOKEN" http://127.0.0.1:8
 
 sigod then opens the screen in SIGO, chooses the file in the import box and clicks Gravar, once, as a
 person would. A second confirmation answers `409`. The preview then holds what SIGO said, and sigod
-drops the file. Stopping sigod waits for an import that is being sent. Previews live in memory for 24 hours. A preview that says `failed` may still have
-reached SIGO, so look in SIGO before you prepare the import again.
+drops the file. Stopping sigod waits for an import that is being sent. Previews live in memory for 24
+hours. A preview that says `failed` may still have reached SIGO, so look in SIGO before you prepare the
+import again.
 
 ### The nightly check
 
@@ -146,39 +166,23 @@ and a script that sends a failure to Pushover.
 
   Every other request is refused before it leaves the process.
 - **A click sends the form exactly as SIGO rendered it.** Only the search fields, and in an import the
-  file field, may differ. A click follows SIGO's redirects only within SIGO, and never back to a page
-  it already went to, so it is never sent twice.
+  file field, may differ. A click follows SIGO's redirects only within SIGO. A redirect that sends the
+  form on never comes back to an address the click went to, so the form is never sent twice.
 - **The one change is the file a person confirmed.** The file leaves only with Gravar, and only if its
   bytes have the SHA-256 the person saw in the preview. sigod counts an import as sent only when SIGO shows
   the import screen again. Otherwise the preview says `failed`, and a person looks in SIGO.
 - **Logs and errors hold no secret or personal data.** A log line has the method, path, status and
   duration of each API call, never its query or body. An error names the field, never its value. Tests
   check both, over HTTP and over MCP.
-- **Every safeguard has a test that fails without it.** The guard was checked by removing each check in
-  turn.
+- **Every safeguard has a test that fails without it.**
 
 ## Limits
 
-- Enrolments and results cannot go through an import. A person types them in, using `EntrySheet`.
+- Enrolments and results cannot go through an import. A person types them in SIGO.
 - sigod has not yet seen SIGO's answer to a real import. It reports SIGO's new message, any question,
   and any file SIGO sends back. Look in SIGO after the first import.
 - Sign-in with Chave Móvel Digital needs the holder's phone, so sigod signs in with a username and
   password.
-
-## Legal basis
-
-- [Decreto-Lei n.º 396/2007](https://diariodarepublica.pt/dr/detalhe/decreto-lei/396-2007-628017),
-  art. 7.º: a completed certified training action outside the national
-  qualifications catalogue is proven by a *certificado de formação
-  profissional* (n.º 6 in the wording that Portaria 474/2010 cites; the
-  decree was republished by Decreto-Lei n.º 14/2017).
-- [Portaria n.º 474/2010](https://diariodarepublica.pt/dr/detalhe/portaria/474-2010-334589):
-  - art. 3.º and its annex set the certificate model and state that SIGO
-    issues it;
-  - art. 4.º requires entities to keep certificate information in SIGO
-    up to date.
-- [Portaria n.º 256/2005](https://diariodarepublica.pt/dr/detalhe/portaria/256-2005-572672):
-  the CNAEF education and training areas.
 
 ## Resumo em português
 
@@ -190,7 +194,8 @@ Ferramentas de código aberto, em Go, que dão ao SIGO a API que ele não tem.
   houver um erro. Diz todos os erros de uma vez. Não usa nada além da biblioteca padrão do Go e não
   contacta o SIGO.
 - **O serviço `sigod`** entra no SIGO por uma entidade e oferece o seu trabalho como API HTTP. A API
-  tem documento OpenAPI, para o Postman, e as mesmas operações existem como ferramentas MCP, para IAs.
+  tem documento OpenAPI, para o Postman e para ações de GPT, e as mesmas operações existem como
+  ferramentas MCP, para IAs, por HTTP ou stdio. Nenhuma IA confirma uma importação.
   As consultas respondem logo. Uma alteração devolve uma pré-visualização, e só segue quando uma pessoa
   a confirma, pela importação de Excel do próprio SIGO.
 - **Proteções.** O `sigod` só carrega numa lista fixa de botões, envia cada formulário tal como o SIGO

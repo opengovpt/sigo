@@ -41,7 +41,7 @@ var reads = regexp.MustCompile(`^(?:` +
 	`|(?:form_header|form1):Pf_header:linkSair` + // Sair
 	`|(?:form_menu|form1):Pf_menu:LINK(?:570|590|600|910|920)` + // Ações de Formação, Formandos e Inscrições, Gestão de Inscrições, Módulos, Cursos
 	`|form1:(?:ihPesquisar|ihFiltrar)` + // Pesquisar, Filtrar
-	`|form1:table1:_tableActionsBottom:_paginationNextButton` + // a result's next page
+	`|` + next + // a result's next page
 	`|` + template + // an import box's template
 	`)$`)
 

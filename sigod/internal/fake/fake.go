@@ -44,6 +44,9 @@ func Shapes() (map[string]web.Shape, error) {
 		if err := json.Unmarshal(b, &s); err != nil {
 			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
+		if e.Name() != s.File() {
+			return nil, fmt.Errorf("%s records %s, so it must be named %s", e.Name(), s.Screen, s.File())
+		}
 		out[s.Screen] = s
 	}
 	return out, nil
@@ -228,14 +231,14 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/Login.jsp", http.StatusFound)
 	case menuLink.MatchString(control):
 		link := menuLink.FindStringSubmatch(control)[1]
-		for name, l := range web.Screens {
-			if l == link {
+		for name, sc := range web.Screens {
+			if sc.Link == link {
 				s.render(w, key, name, ses.message, nil)
 				return
 			}
 		}
 		s.render(w, key, "Inicio", ses.message, nil)
-	case control == web.Searches[screen].Control:
+	case control == web.Screens[screen].Search:
 		var filters []string
 		for _, f := range s.shapes[screen].Forms {
 			for _, x := range f.Fields {
@@ -410,7 +413,7 @@ func (s *SIGO) render(w http.ResponseWriter, key, screen, message string, result
 	}
 	for _, t := range sh.Tables {
 		tv := tableView{ID: t.ID, Columns: t.Columns}
-		if results != nil && t.ID == web.Searches[screen].Table {
+		if results != nil && t.ID == web.Results {
 			from := min(results.page*s.PageSize, len(results.rows))
 			to := min(from+s.PageSize, len(results.rows))
 			tv.First = from

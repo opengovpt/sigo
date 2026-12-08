@@ -25,6 +25,6 @@ func ExampleWriteTrainees() {
 	// Output:
 	// Trainees[0].DocumentNumber is not a valid Cartão de Cidadão number
 	// Trainees[0].NIF is not a valid NIF
-	// Trainees[0].Birthplace required for a person born in Portugal
+	// Trainees[0].Birthplace is required for a person born in Portugal
 	// 0 bytes written
 }

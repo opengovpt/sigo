@@ -154,31 +154,8 @@ func TestImportSendsTheFileThroughGravar(t *testing.T) {
 	}
 }
 
-func TestTheFakeIsBuiltFromTheRecordedScreens(t *testing.T) {
-	shapes, err := fake.Shapes()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for screen, s := range web.Searches {
-		sh, ok := shapes[screen]
-		if !ok {
-			t.Errorf("no recorded shape for %s", screen)
-			continue
-		}
-		found := false
-		for _, f := range sh.Forms {
-			for _, c := range f.Controls {
-				found = found || c == "link "+s.Control
-			}
-		}
-		if !found {
-			t.Errorf("%s: the recorded screen has no %s", screen, s.Control)
-		}
-	}
-}
-
-// SIGO took an import only if it shows the import screen again, signed in: here its session ends as Gravar
-// arrives, and the import must not count as sent.
+// SIGO took an import only if it shows the import screen again: here its session ends as Gravar arrives,
+// and the import must not count as sent.
 func TestAnImportIsNotSentUnlessSIGOShowsItsScreenAgain(t *testing.T) {
 	f, _, _ := setup(t)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

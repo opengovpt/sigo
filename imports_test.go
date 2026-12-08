@@ -2,9 +2,11 @@ package sigo
 
 import (
 	"bytes"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/septagon-oss/sigo/internal/xlsx"
 )
@@ -25,6 +27,19 @@ func read(t *testing.T, b []byte) map[string][][]string {
 	return out
 }
 
+func fields(t *testing.T, err error) []string {
+	t.Helper()
+	var p Problems
+	if !errors.As(err, &p) {
+		t.Fatalf("want Problems, got %v", err)
+	}
+	var f []string
+	for _, x := range p {
+		f = append(f, x.Field)
+	}
+	return f
+}
+
 func trainee() ImportTrainee {
 	return ImportTrainee{
 		Name: "Maria Exemplo Teste", BirthDate: day(1990, 3, 14), Sex: "F",
@@ -40,7 +55,7 @@ func TestWriteTraineesFillsSIGOsColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := read(t, b.Bytes())["CFORM"]
-	if !reflect.DeepEqual(got[0], traineesBook[0].header) {
+	if !reflect.DeepEqual(got[0], traineesBook[0].Header) {
 		t.Fatalf("header %q", got[0])
 	}
 	cell := func(h string) string {
@@ -125,7 +140,7 @@ func TestImportsReportEveryProblemAndWriteNothing(t *testing.T) {
 }
 
 func TestTheListsAreSIGOs(t *testing.T) {
-	for name, l := range map[string][]Code{"Countries": Countries, "Districts": Districts, "Concelhos": Concelhos, "Funding": Funding, "DocumentSubtypes": DocumentSubtypes, "Issuers": Issuers, "Schooling": Schooling} {
+	for name, l := range map[string][]Code{"Countries": Countries, "Concelhos": Concelhos, "Funding": Funding, "DocumentSubtypes": DocumentSubtypes, "Issuers": Issuers, "Schooling": Schooling} {
 		seen := map[string]bool{}
 		for _, c := range l {
 			if c.Code == "" || c.Name == "" || seen[c.Code] {
@@ -137,7 +152,23 @@ func TestTheListsAreSIGOs(t *testing.T) {
 	if c, _ := Find(Concelhos, "0101"); c.Name != "Águeda" {
 		t.Errorf("0101 is %q", c.Name)
 	}
-	if len(Concelhos) != 308 && len(Concelhos) != 309 {
+	if len(Concelhos) != 308 {
 		t.Errorf("%d concelhos", len(Concelhos))
+	}
+}
+
+// An action's dates count by the day, and a missing start does not hide a missing end.
+func TestWriteActionsDates(t *testing.T) {
+	a := ImportAction{Course: "BCFT01", Regime: "D", Plan: []string{"M01"}}
+	if got := fields(t, WriteActions(new(bytes.Buffer), []ImportAction{a})); !slices.Equal(got, []string{"Actions[0].Start", "Actions[0].End"}) {
+		t.Errorf("no dates: %q", got)
+	}
+	a.Start, a.End = day(2027, 1, 5).Add(18*time.Hour), day(2027, 1, 5).Add(9*time.Hour)
+	if err := WriteActions(new(bytes.Buffer), []ImportAction{a}); err != nil {
+		t.Errorf("a one-day action: %v", err)
+	}
+	a.End = day(2027, 1, 4)
+	if got := fields(t, WriteActions(new(bytes.Buffer), []ImportAction{a})); !slices.Equal(got, []string{"Actions[0].End"}) {
+		t.Errorf("an end before the start: %q", got)
 	}
 }

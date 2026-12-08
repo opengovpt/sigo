@@ -34,7 +34,7 @@ var checkSearches = map[string]map[string]string{
 func check(ctx context.Context, log *slog.Logger, args []string) error {
 	fs := flag.NewFlagSet("check", flag.ExitOnError)
 	base := fs.String("sigo", "https://www.sigo.pt", "SIGO's address")
-	record := fs.String("record", "", "also write the screens' shapes to this folder, to update the recorded ones")
+	record := fs.String("record", "", "also write the screens' shapes to this folder, named as internal/fake/screens names them")
 	fs.Parse(args)
 	user, password, err := account()
 	if err != nil {
@@ -63,7 +63,7 @@ func check(ctx context.Context, log *slog.Logger, args []string) error {
 		shape := p.Shape(screen)
 		if *record != "" {
 			b, _ := json.MarshalIndent(shape, "", "  ")
-			if err := os.WriteFile(filepath.Join(*record, screen+".json"), append(b, '\n'), 0o644); err != nil {
+			if err := os.WriteFile(filepath.Join(*record, shape.File()), append(b, '\n'), 0o644); err != nil {
 				return err
 			}
 		}
@@ -73,7 +73,7 @@ func check(ctx context.Context, log *slog.Logger, args []string) error {
 		case err != nil:
 			diff = append(diff, "! the search failed: "+err.Error())
 		default:
-			want := tableColumns(recorded[screen], web.Searches[screen].Table)
+			want := tableColumns(recorded[screen], web.Results)
 			if got := columns(t.Columns); !slices.Equal(got, want) {
 				diff = append(diff, fmt.Sprintf("! the search's columns are %q, recorded %q", got, want))
 			}
@@ -87,12 +87,6 @@ func check(ctx context.Context, log *slog.Logger, args []string) error {
 				diff = append(diff, fmt.Sprintf("! %d of %d rows read empty", empty, len(t.Rows)))
 			}
 			fmt.Printf("%s: the search shows %d rows%s\n", screen, len(t.Rows), map[bool]string{true: ", not all of them", false: ""}[t.Partial])
-			if *record != "" {
-				b, _ := json.MarshalIndent(c.Current().Shape(screen), "", "  ")
-				if err := os.WriteFile(filepath.Join(*record, screen+".search.json"), append(b, '\n'), 0o644); err != nil {
-					return err
-				}
-			}
 		}
 		if len(diff) == 0 {
 			fmt.Printf("%s: as recorded\n", screen)
