@@ -94,35 +94,42 @@ document.
 
 ### AIs
 
-Every operation except the confirmation is also an MCP tool, named `sigo_` and the operation's id. Each
-tool has the operation's input and output schemas, and is marked as changing nothing in SIGO. The
-server's instructions tell an AI how the tools fit together. An AI can read and prepare imports. It
-cannot confirm one: no tool confirms, and `/mcp` refuses the approver's token. Give AIs the reader's
-token. There are four ways in:
+Every operation except the file download and the confirmation is also an MCP tool, named `sigo_` and
+the operation's id. Each tool has the operation's input and output schemas, and is marked as changing
+nothing in SIGO. The server's instructions tell an AI how the tools fit together. An AI can read and
+prepare imports. It cannot confirm one: no tool confirms, and `/mcp` refuses the approver's token. Give
+AIs the reader's token. There are four ways in:
 
 - **Claude on the web, desktop and mobile, and Cowork.** Claude reaches a connector from Anthropic's
   servers, so sigod needs a public HTTPS address; allow only
   [Anthropic's addresses](https://platform.claude.com/docs/en/api/ip-addresses) to reach it. In
-  **Customize > Connectors**, add a custom connector with the address of `/mcp`, choose no sign-in, and
-  add the request header `Authorization` with the value `Bearer ` and the reader's token. Then add this
-  repository as a plugin marketplace (**Customize > Plugins > Add > Add marketplace**) and install
-  **SIGO**: its skill teaches Claude to turn a spreadsheet into an import and to leave the confirmation
-  to a person. In Claude Code, `/plugin install sigo --marketplace septagon-oss/sigo`.
+  **Customize > Connectors**, add a custom connector with the address of `/mcp`. If the dialog offers an
+  API key, choose it, send it as `Authorization: Bearer`, and paste the reader's token. Otherwise choose
+  no sign-in and add the request header `Authorization` with the value `Bearer ` followed by the token.
 
-- **MCP over HTTP**, at `/mcp`, for clients that take an address and a header. For Claude Code:
+- **MCP over HTTP**, at `/mcp`, for clients that take an address and a header, such as Claude Code,
+  Cursor, VS Code, Gemini CLI and Codex. For Claude Code:
 
   ```sh
   claude mcp add --transport http sigo http://127.0.0.1:8080/mcp --header "Authorization: Bearer $SIGOD_TOKEN"
   ```
 
-- **MCP over stdio**, for clients that start their tools as programs, such as Claude Desktop, Cursor,
-  VS Code, Gemini CLI or Codex. `sigod mcp` offers a running sigod's tools on stdin and stdout. It takes
-  the reader's token from `SIGOD_TOKEN`, and needs no SIGO account. Most clients read this shape; VS Code
-  names the key `servers`:
+  Codex can read the token from the variable instead of storing it, in `~/.codex/config.toml`:
+
+  ```toml
+  [mcp_servers.sigo]
+  url = "http://127.0.0.1:8080/mcp"
+  bearer_token_env_var = "SIGOD_TOKEN"
+  ```
+
+- **MCP over stdio**, for clients that only start their tools as programs, such as Claude Desktop's
+  configuration file. `sigod mcp` offers a running sigod's tools on stdin and stdout. It takes the
+  reader's token from `SIGOD_TOKEN`, needs no SIGO account, and sends the token only over https or on
+  this machine. Give the program's full path, as such clients may not search your `PATH`:
 
   ```json
-  {"mcpServers": {"sigo": {"command": "sigod", "args": ["mcp", "-url", "http://127.0.0.1:8080/mcp"],
-    "env": {"SIGOD_TOKEN": "…"}}}}
+  {"mcpServers": {"sigo": {"command": "/home/you/go/bin/sigod",
+    "args": ["mcp", "-url", "http://127.0.0.1:8080/mcp"], "env": {"SIGOD_TOKEN": "…"}}}}
   ```
 
 - **OpenAPI actions**, for platforms that build tools from an OpenAPI document, such as custom GPTs.
@@ -178,8 +185,9 @@ and a script that sends a failure to Pushover.
   file field, may differ. A click follows SIGO's redirects only within SIGO. A redirect that sends the
   form on never comes back to an address the click went to, so the form is never sent twice.
 - **The one change is the file a person confirmed.** The file leaves only with Gravar, and only if its
-  bytes have the SHA-256 the person saw in the preview. sigod counts an import as sent only when SIGO shows
-  the import screen again. Otherwise the preview says `failed`, and a person looks in SIGO.
+  bytes have the SHA-256 of the confirmed preview's file: the guard checks them as they leave. sigod
+  counts an import as sent only when SIGO shows the import screen again. Otherwise the preview says
+  `failed`, and a person looks in SIGO.
 - **Logs and errors hold no secret or personal data.** A log line has the method, path, status and
   duration of each API call, never its query or body. An error names the field, never its value. Tests
   check both, over HTTP and over MCP.

@@ -26,11 +26,11 @@ type Preview struct {
 	Kind    string      `json:"kind" enum:"modules,courses,actions,trainees"`
 	Screen  string      `json:"screen" doc:"The SIGO screen whose import box receives the file."`
 	Rows    int         `json:"rows"`
-	File    string      `json:"file,omitempty" doc:"Where to download the file, to look at it before confirming; gone once sent."`
+	File    string      `json:"file,omitempty" doc:"Where to download the file, relative to sigod's address, to look at it before confirming; gone once sent."`
 	SHA256  string      `json:"sha256" doc:"The file's SHA-256."`
 	Status  string      `json:"status" enum:"pending,sending,sent,failed" doc:"pending until a person confirms; sent once SIGO took the file; failed when sending did not work, and then look at SIGO before preparing it again."`
 	Expires time.Time   `json:"expires" doc:"When sigod forgets the preview. It keeps previews in memory only."`
-	Confirm string      `json:"confirm" doc:"A person POSTs here, with the approver's token, to send the file to SIGO."`
+	Confirm string      `json:"confirm" doc:"Where a person POSTs, relative to sigod's address and with the approver's token, to send the file to SIGO."`
 	SIGO    *web.Answer `json:"sigo,omitempty" doc:"What SIGO answered."`
 	Error   string      `json:"error,omitempty"`
 }
@@ -132,7 +132,7 @@ func (ps *previews) finish(id string, a *web.Answer, err error) Preview {
 type (
 	ModuleRow struct {
 		Code        string `json:"code" doc:"Up to 8 characters, no spaces."`
-		Area        string `json:"area" doc:"The CNAEF area, such as 345: see /v1/lists/areas."`
+		Area        string `json:"area" doc:"The CNAEF area, such as 345: a code of SIGO's list areas."`
 		Name        string `json:"name" doc:"Up to 150 characters."`
 		Active      bool   `json:"active,omitempty"`
 		Assessment  string `json:"assessment" enum:"SA,QL,QT" doc:"SA (Sem Avaliação), QL (Qualitativa) or QT (Quantitativa)."`
@@ -141,7 +141,7 @@ type (
 	}
 	CourseRow struct {
 		Code           string   `json:"code" doc:"Up to 8 characters, no spaces."`
-		Area           string   `json:"area" doc:"The CNAEF area, such as 345: see /v1/lists/areas."`
+		Area           string   `json:"area" doc:"The CNAEF area, such as 345: a code of SIGO's list areas."`
 		Name           string   `json:"name" doc:"Up to 150 characters."`
 		Active         bool     `json:"active,omitempty"`
 		Scale          string   `json:"scale" enum:"0..20,0..5,0..100"`
@@ -156,7 +156,7 @@ type (
 		Course     string   `json:"course" doc:"The code of one of the entity's active courses."`
 		Regime     string   `json:"regime" enum:"D,P,M" doc:"D (Diurno), P (Pós-laboral) or M (Misto)."`
 		Plan       []string `json:"plan" doc:"The modules' codes, in order; may differ from the course's."`
-		Funding    string   `json:"funding,omitempty" doc:"A funding system's code: see /v1/lists/funding."`
+		Funding    string   `json:"funding,omitempty" doc:"A funding system's code: a code of SIGO's list funding."`
 		Venue      string   `json:"venue,omitempty" doc:"Where the training takes place, when not at the entity; then the address is needed."`
 		PostalCode string   `json:"postalCode,omitempty"`
 		Street     string   `json:"street,omitempty"`
@@ -168,21 +168,21 @@ type (
 		Sex                string `json:"sex" enum:"F,M"`
 		Document           string `json:"document" enum:"C,P,A,M" doc:"C (Identificação Civil), P (Passaporte), A (Autorização de Residência), M (Militar)."`
 		DocumentNumber     string `json:"documentNumber" doc:"For a Cartão de Cidadão, its whole number, such as 12345678 9 ZW4."`
-		DocumentSubtype    string `json:"documentSubtype,omitempty" doc:"For an Autorização de Residência: see /v1/lists/documentSubtypes."`
+		DocumentSubtype    string `json:"documentSubtype,omitempty" doc:"For an Autorização de Residência: a code of SIGO's list documentSubtypes."`
 		DocumentValidUntil string `json:"documentValidUntil,omitempty" format:"date"`
-		IssuedBy           string `json:"issuedBy,omitempty" doc:"For a military card or a residence permit: see /v1/lists/issuers."`
+		IssuedBy           string `json:"issuedBy,omitempty" doc:"For a military card or a residence permit: a code of SIGO's list issuers."`
 		IssuedOn           string `json:"issuedOn,omitempty" format:"date"`
 		NIF                string `json:"nif,omitempty" pattern:"^[0-9]{9}$"`
 		NISS               string `json:"niss,omitempty"`
-		Nationality        string `json:"nationality" doc:"A country's code, see /v1/lists/countries; XX with otherNationality."`
+		Nationality        string `json:"nationality" doc:"A code of SIGO's list countries; XX with otherNationality."`
 		OtherNationality   string `json:"otherNationality,omitempty"`
-		Origin             string `json:"origin" doc:"The country of origin's code; XX with otherOrigin."`
+		Origin             string `json:"origin" doc:"The country of origin, a code of SIGO's list countries; XX with otherOrigin."`
 		OtherOrigin        string `json:"otherOrigin,omitempty"`
-		Birthplace         string `json:"birthplace,omitempty" doc:"For a person born in Portugal, a concelho's code: see /v1/lists/concelhos."`
+		Birthplace         string `json:"birthplace,omitempty" doc:"For a person born in Portugal, a concelho's code: a code of SIGO's list concelhos."`
 		Phone              string `json:"phone,omitempty"`
 		Email              string `json:"email,omitempty"`
 		GuardianSIGO       string `json:"guardianSIGO,omitempty" doc:"For a minor, the guardian's SIGO number."`
-		GuardianSchooling  string `json:"guardianSchooling,omitempty" doc:"For a minor, the guardian's schooling: see /v1/lists/schooling."`
+		GuardianSchooling  string `json:"guardianSchooling,omitempty" doc:"For a minor, the guardian's schooling: a code of SIGO's list schooling."`
 		PostalCode         string `json:"postalCode,omitempty"`
 		Street             string `json:"street,omitempty"`
 		Locality           string `json:"locality,omitempty"`

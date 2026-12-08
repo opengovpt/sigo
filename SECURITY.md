@@ -23,8 +23,10 @@ Examples of what to report:
 
 ## Running sigod safely
 
-- Keep the SIGO account and both tokens in a secret manager, never in a file in plain text or in shell
-  history.
+- Keep the SIGO account and the approver's token in a secret manager, never in a file in plain text or
+  in shell history.
+- The reader's token reads people's data. Keep it in the settings of the AI clients that use it, or in a
+  variable they read, and never in a file you share.
 - The approver's token belongs to a person. Never give it to an AI, an MCP client or a program that runs
   unattended.
 - sigod listens on 127.0.0.1. Put TLS in front of it before you open it to a network.

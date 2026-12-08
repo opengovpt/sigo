@@ -140,11 +140,7 @@ func columns(cols []web.Column) []string {
 func tableColumns(s web.Shape, id string) []string {
 	for _, t := range s.Tables {
 		if t.ID == id {
-			var out []string
-			for _, c := range t.Columns {
-				out = append(out, c.ID+" "+c.Header)
-			}
-			return out
+			return columns(t.Columns)
 		}
 	}
 	return nil

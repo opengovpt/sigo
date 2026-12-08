@@ -316,6 +316,9 @@ func TestMCPDescribesItselfAndKeepsItsWord(t *testing.T) {
 		if a.ReadOnlyHint != !strings.HasPrefix(tool.Name, "sigo_prepare_") {
 			t.Errorf("%s: read-only %v", tool.Name, a.ReadOnlyHint)
 		}
+		if world := strings.HasPrefix(tool.Name, "sigo_list_") || strings.HasPrefix(tool.Name, "sigo_find_"); a.OpenWorldHint == nil || *a.OpenWorldHint != world {
+			t.Errorf("%s: reaches SIGO %v, says %v", tool.Name, world, a.OpenWorldHint)
+		}
 		in, _ := json.Marshal(tool.InputSchema)
 		if field, ok := map[string]string{"sigo_prepare_modules_import": `"assessment"`, "sigo_prepare_courses_import": `"finalGrade"`,
 			"sigo_prepare_actions_import": `"regime"`, "sigo_prepare_trainees_import": `"birthDate"`}[tool.Name]; ok && !strings.Contains(string(in), field) {
@@ -395,5 +398,34 @@ func TestTheStdioRelayOffersTheSameTools(t *testing.T) {
 	res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "sigo_list_modules"})
 	if err != nil || res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "UFCD01") {
 		t.Fatalf("a read through the relay: %v %+v", err, res)
+	}
+}
+
+// Behind a TLS proxy, /mcp is asked for by sigod's public name, on a loopback listener: it must still answer.
+func TestMCPAnswersBehindAProxy(t *testing.T) {
+	_, api, _ := testAPI(t)
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`
+	req, _ := http.NewRequest("POST", api+"/mcp", strings.NewReader(body))
+	req.Host = "sigod.example.org"
+	req.Header.Set("Authorization", "Bearer "+reader)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(string(b), "sigo_list_modules") {
+		t.Fatalf("%d %s", res.StatusCode, b)
+	}
+}
+
+// sigod mcp sends the reader's token only over https, or to this machine.
+func TestTheRelaySendsItsTokenOnlySafely(t *testing.T) {
+	t.Setenv("SIGOD_TOKEN", reader)
+	err := stdio(context.Background(), []string{"-url", "http://sigod.example.org/mcp"})
+	if err == nil || !strings.Contains(err.Error(), "neither https") {
+		t.Fatalf("got %v", err)
 	}
 }

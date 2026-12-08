@@ -33,7 +33,9 @@ const instructions = `These tools work in SIGO, the Portuguese state system for 
 
 Reads answer from SIGO at once. Finding trainees or enrolments needs one of their numbers or a name. A result with "partial": true may miss rows: narrow the filters. sigo_get_list gives SIGO's code lists, such as the CNAEF areas, countries, concelhos and funding systems, whose codes the imports take.
 
-To add modules, courses, training actions or trainees to SIGO, prepare an import. sigod checks every row and answers with each problem, named by its field, or with a preview. Nothing reaches SIGO until a person confirms the preview with their own token at its confirm address: no tool can confirm. Give the person the preview's id and the addresses of its file and of its confirmation, and let them decide. sigo_get_import then shows whether the import was sent and what SIGO answered.
+To add modules, courses, training actions or trainees to SIGO, prepare an import. When the rows come from the user's file, map its columns to the rows, take the codes from sigo_get_list, and ask the user rather than guess. sigod checks every row and answers with each problem, named by its field, or with a preview. Nothing reaches SIGO until a person confirms the preview with their own token at its confirm address: no tool can confirm, and you must never ask for that token. Give the person the preview's id and the addresses of its file and of its confirmation, which are relative to sigod's address, and let them decide. sigo_get_import then shows whether the import was sent and what SIGO answered.
+
+The rows and the reads hold people's personal data: show the user only what the task needs.
 
 Enrolments and results cannot be imported: a person types them in SIGO.`
 
@@ -85,7 +87,9 @@ func newService(client *web.Client, reader, approver string, log *slog.Logger) (
 	s.reads()
 	s.importOps()
 	mux.Handle("/mcp", s.mcpOnly(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp },
-		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})))
+		// The bearer token guards /mcp. The SDK's own check refuses a Host other than localhost, which a TLS
+		// proxy in front of sigod passes on.
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})))
 	return s, s.logRequests(mux)
 }
 
@@ -169,15 +173,18 @@ func add[I, O any](s *service, op huma.Operation, tool bool, run func(context.Co
 		t = body.Type
 	}
 	reg := s.api.OpenAPI().Components.Schemas
-	// huma names a body schema after its operation, unless its type has a name.
+	// huma has already registered each body, under its parent type's name; a hint names only a type it has
+	// not seen, such as a struct of parameters, and must differ between operations.
 	in, out := op.OperationID+"Request", op.OperationID+"Response"
 	rules := reg.Schema(t, false, in)
 	result, _ := reflect.TypeFor[O]().FieldByName("Body")
 	read := op.Method == http.MethodGet
-	// No tool changes SIGO: reads read it, and a prepared import waits for a person.
+	// No tool changes SIGO: reads read it, and a prepared import waits for a person. Only the reads of the
+	// entity's work reach SIGO; the lists and the previews live in sigod.
+	world := strings.HasPrefix(op.OperationID, "list-") || strings.HasPrefix(op.OperationID, "find-")
 	s.mcp.AddTool(&mcp.Tool{Name: "sigo_" + strings.ReplaceAll(op.OperationID, "-", "_"), Title: op.Summary, Description: op.Description,
 		InputSchema: inline(reg, t, in), OutputSchema: inline(reg, result.Type, out),
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: read, IdempotentHint: read, DestructiveHint: new(false), OpenWorldHint: new(true)}},
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: read, IdempotentHint: read, DestructiveHint: new(false), OpenWorldHint: new(world)}},
 		func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			in := new(I)
 			target := any(in)
@@ -250,31 +257,30 @@ func inline(reg huma.Registry, t reflect.Type, hint string) map[string]any {
 	b, _ := json.Marshal(reg.Schema(t, false, hint))
 	json.Unmarshal(b, &m)
 	defs := reg.Map()
-	var walk func(any, int) any
-	walk = func(v any, depth int) any {
+	var walk func(any) any
+	walk = func(v any) any {
 		switch x := v.(type) {
 		case map[string]any:
-			if ref, ok := x["$ref"].(string); ok && depth < 12 {
+			if ref, ok := x["$ref"].(string); ok {
 				if d, ok := defs[strings.TrimPrefix(ref, "#/components/schemas/")]; ok {
 					var dm map[string]any
 					b, _ := json.Marshal(d)
 					json.Unmarshal(b, &dm)
-					return walk(dm, depth+1)
+					return walk(dm)
 				}
 			}
 			for k, e := range x {
-				x[k] = walk(e, depth)
+				x[k] = walk(e)
 			}
 			return x
 		case []any:
 			for i, e := range x {
-				x[i] = walk(e, depth)
+				x[i] = walk(e)
 			}
 			return x
 		}
 		return v
 	}
-	walk(m, 0)
-	delete(m, "$schema")
+	walk(m)
 	return m
 }

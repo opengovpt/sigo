@@ -25,8 +25,8 @@ import (
 	"time"
 )
 
-// UserAgent names sigod to SIGO.
-const UserAgent = "sigod (+https://github.com/septagon-oss/sigo)"
+// userAgent names sigod to SIGO.
+const userAgent = "sigod (+https://github.com/septagon-oss/sigo)"
 
 // ErrSignIn is the error when SIGO does not sign the account in.
 var ErrSignIn = errors.New("SIGO did not sign in")
@@ -59,16 +59,25 @@ type Client struct {
 	cutAt int   // how many actions SIGO showed when it last said it shows only some
 }
 
-// New returns a client for SIGO at base, such as https://www.sigo.pt, that signs in with the account's user
-// and password when it first needs to. Only https is accepted, but for a SIGO on this machine (the fake).
-func New(base, user, password string, log *slog.Logger) (*Client, error) {
-	u, err := url.Parse(base)
+// Secure parses an address that a secret is sent to: it must be https, or http on this machine.
+func Secure(address string) (*url.URL, error) {
+	u, err := url.Parse(address)
 	if err != nil {
 		return nil, err
 	}
 	host := u.Hostname()
 	if u.Scheme != "https" && !(u.Scheme == "http" && (host == "localhost" || net.ParseIP(host).IsLoopback())) {
-		return nil, fmt.Errorf("SIGO's address must be https: %s", u.Redacted())
+		return nil, fmt.Errorf("%s is neither https nor on this machine", u.Redacted())
+	}
+	return u, nil
+}
+
+// New returns a client for SIGO at base, such as https://www.sigo.pt, that signs in with the account's user
+// and password when it first needs to. Only https is accepted, but for a SIGO on this machine (the fake).
+func New(base, user, password string, log *slog.Logger) (*Client, error) {
+	u, err := Secure(base)
+	if err != nil {
+		return nil, fmt.Errorf("SIGO's address: %w", err)
 	}
 	if user == "" || password == "" {
 		return nil, errors.New("SIGO's user and password are both needed")
@@ -480,7 +489,7 @@ type response struct {
 }
 
 func (c *Client) do(req *http.Request) (response, error) {
-	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("User-Agent", userAgent)
 	resp, err := c.hc.Do(req)
 	if err != nil {
 		var ue *url.Error

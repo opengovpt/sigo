@@ -14,7 +14,8 @@ package sigo
 
 // Code is one value of a SIGO list: what an import file holds, and the name SIGO shows.
 type Code struct {
-	Code, Name string
+	Code string `json:"code"`
+	Name string `json:"name"`
 }
 
 // Find returns the entry of list whose code is code.

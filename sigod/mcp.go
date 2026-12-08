@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/septagon-oss/sigo/sigod/internal/web"
 )
 
 // stdio serves, on stdin and stdout, the MCP tools of a running sigod, for AI clients that start their tools
@@ -21,7 +24,13 @@ func stdio(ctx context.Context, args []string) error {
 	if token == "" {
 		return errors.New("set SIGOD_TOKEN to the reader's token")
 	}
-	return relay(ctx, *url, token, &mcp.StdioTransport{})
+	if _, err := web.Secure(*url); err != nil {
+		return fmt.Errorf("sigod's address: %w", err)
+	}
+	if err := relay(ctx, *url, token, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+		return err
+	}
+	return nil
 }
 
 // relay offers, over t, the tools and instructions of the sigod MCP server at url.
