@@ -98,7 +98,16 @@ Every operation except the confirmation is also an MCP tool, named `sigo_` and t
 tool has the operation's input and output schemas, and is marked as changing nothing in SIGO. The
 server's instructions tell an AI how the tools fit together. An AI can read and prepare imports. It
 cannot confirm one: no tool confirms, and `/mcp` refuses the approver's token. Give AIs the reader's
-token. There are three ways in:
+token. There are four ways in:
+
+- **Claude on the web, desktop and mobile, and Cowork.** Claude reaches a connector from Anthropic's
+  servers, so sigod needs a public HTTPS address; allow only
+  [Anthropic's addresses](https://platform.claude.com/docs/en/api/ip-addresses) to reach it. In
+  **Customize > Connectors**, add a custom connector with the address of `/mcp`, choose no sign-in, and
+  add the request header `Authorization` with the value `Bearer ` and the reader's token. Then add this
+  repository as a plugin marketplace (**Customize > Plugins > Add > Add marketplace**) and install
+  **SIGO**: its skill teaches Claude to turn a spreadsheet into an import and to leave the confirmation
+  to a person. In Claude Code, `/plugin install sigo --marketplace septagon-oss/sigo`.
 
 - **MCP over HTTP**, at `/mcp`, for clients that take an address and a header. For Claude Code:
 
