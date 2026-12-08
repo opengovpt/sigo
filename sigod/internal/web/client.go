@@ -26,7 +26,7 @@ import (
 )
 
 // userAgent names sigod to SIGO.
-const userAgent = "sigod (+https://github.com/septagon-oss/sigo)"
+const userAgent = "sigod (+https://github.com/opengovpt/sigo)"
 
 // ErrSignIn is the error when SIGO does not sign the account in.
 var ErrSignIn = errors.New("SIGO did not sign in")

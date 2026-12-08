@@ -17,8 +17,8 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/septagon-oss/sigo/sigod/internal/fake"
-	"github.com/septagon-oss/sigo/sigod/internal/web"
+	"github.com/opengovpt/sigo/sigod/internal/fake"
+	"github.com/opengovpt/sigo/sigod/internal/web"
 )
 
 const reader, approver = "reader-token-for-tests-0123456789", "approver-token-for-tests-0123456789"

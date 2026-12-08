@@ -20,9 +20,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/septagon-oss/sigo"
-	"github.com/septagon-oss/sigo/internal/xlsx"
-	"github.com/septagon-oss/sigo/sigod/internal/web"
+	"github.com/opengovpt/sigo"
+	"github.com/opengovpt/sigo/internal/xlsx"
+	"github.com/opengovpt/sigo/sigod/internal/web"
 )
 
 //go:embed screens/*.json

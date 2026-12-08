@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/septagon-oss/sigo/sigod/internal/fake"
+	"github.com/opengovpt/sigo/sigod/internal/fake"
 )
 
 func TestCheckFindsTheFakeAsRecorded(t *testing.T) {

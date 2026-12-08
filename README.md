@@ -7,7 +7,7 @@ Profissional* is issued. Its only interface is a website.
 
 The toolkit has two parts:
 
-- **The library**, `github.com/septagon-oss/sigo`, holds SIGO's types, checks, code lists and import files.
+- **The library**, `github.com/opengovpt/sigo`, holds SIGO's types, checks, code lists and import files.
   It uses only Go's standard library and never contacts SIGO, so any Go program can import it.
 - **The service, `sigod`**, signs in to SIGO for one entity and offers that entity's work as an HTTP API.
   The OpenAPI document is generated from the code, so Postman and any client can import it, and the same
@@ -69,7 +69,7 @@ some, so narrow the filters.
 ### Run it
 
 ```sh
-go install github.com/septagon-oss/sigo/sigod@latest
+go install github.com/opengovpt/sigo/sigod@latest
 export SIGO_USER=… SIGO_PASSWORD=…              # the entity's SIGO account
 export SIGOD_TOKEN=$(openssl rand -hex 24)          # for programs and AIs: reads and previews
 export SIGOD_APPROVER_TOKEN=$(openssl rand -hex 24) # for the person who confirms imports

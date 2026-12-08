@@ -16,8 +16,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/septagon-oss/sigo"
-	"github.com/septagon-oss/sigo/sigod/internal/web"
+	"github.com/opengovpt/sigo"
+	"github.com/opengovpt/sigo/sigod/internal/web"
 )
 
 // Preview is an import sigod prepared: the file SIGO's import box will receive, waiting for a person.

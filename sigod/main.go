@@ -31,8 +31,8 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/septagon-oss/sigo/sigod/internal/fake"
-	"github.com/septagon-oss/sigo/sigod/internal/web"
+	"github.com/opengovpt/sigo/sigod/internal/fake"
+	"github.com/opengovpt/sigo/sigod/internal/web"
 )
 
 func main() {

@@ -3,7 +3,7 @@
 # with SIGO_USER and SIGO_PASSWORD. On failure, sigod-check-alert.service tells a person.
 [Unit]
 Description=sigod check: read SIGO's screens and templates, read-only, and report changes
-Documentation=https://github.com/septagon-oss/sigo
+Documentation=https://github.com/opengovpt/sigo
 OnFailure=sigod-check-alert.service
 
 [Service]

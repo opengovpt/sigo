@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/septagon-oss/sigo/sigod/internal/fake"
-	"github.com/septagon-oss/sigo/sigod/internal/web"
+	"github.com/opengovpt/sigo/sigod/internal/fake"
+	"github.com/opengovpt/sigo/sigod/internal/web"
 )
 
 const user, password = "utilizador-teste", "senha-de-teste"

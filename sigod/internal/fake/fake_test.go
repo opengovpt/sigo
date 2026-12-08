@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/septagon-oss/sigo/sigod/internal/web"
+	"github.com/opengovpt/sigo/sigod/internal/web"
 )
 
 // Every screen sigod opens is recorded, with its search and the table the search fills.

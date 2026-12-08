@@ -13,10 +13,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/septagon-oss/sigo"
-	"github.com/septagon-oss/sigo/internal/xlsx"
-	"github.com/septagon-oss/sigo/sigod/internal/fake"
-	"github.com/septagon-oss/sigo/sigod/internal/web"
+	"github.com/opengovpt/sigo"
+	"github.com/opengovpt/sigo/internal/xlsx"
+	"github.com/opengovpt/sigo/sigod/internal/fake"
+	"github.com/opengovpt/sigo/sigod/internal/web"
 )
 
 // checkSearches are the searches sigod check runs: the catalogue's with no filter, and the people's for SIGO

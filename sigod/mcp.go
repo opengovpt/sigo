@@ -10,7 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/septagon-oss/sigo/sigod/internal/web"
+	"github.com/opengovpt/sigo/sigod/internal/web"
 )
 
 // stdio serves, on stdin and stdout, the MCP tools of a running sigod, for AI clients that start their tools

@@ -12,7 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/septagon-oss/sigo"
+	"github.com/opengovpt/sigo"
 )
 
 // Module is one of the entity's modules, as the screen Módulos lists it.
