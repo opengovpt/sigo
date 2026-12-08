@@ -66,7 +66,57 @@ if errors.As(err, &problems) {
 SIGO shows at most 110 training actions per search. A result marked `"partial": true` may be missing
 some, so narrow the filters.
 
-### Run it
+### On your own computer
+
+Download the program for your computer from the [releases](https://github.com/opengovpt/sigo/releases),
+from sigod v0.3.0 on, and open it: `sigod-windows-amd64.exe` on Windows, `sigod-macos-arm64.tar.gz` on a
+Mac with an Apple chip, `sigod-macos-amd64.tar.gz` on a Mac with an Intel chip,
+`sigod-linux-amd64.tar.gz` on Linux. Or, with Go:
+
+```sh
+go install github.com/opengovpt/sigo/sigod@latest
+sigod             # the same as: sigod app
+```
+
+sigod opens a window that says where it is, and a page in your browser, in Portuguese, served to this
+computer only. There you sign in to SIGO with the entity's account, read the rows of each prepared
+import, and confirm it. There is nothing to set: sigod makes both tokens for the run, keeps the account
+in memory only, and signs out of SIGO when you close its window or choose **Terminar o sigod** on the
+page.
+
+- **The programs are not signed**, so your browser may warn at the download, and Windows and macOS warn
+  before the first run. On Windows, choose **More info**, then **Run anyway**. On macOS, open **System
+  Settings**, **Privacy & Security**, and choose **Open Anyway**. On Linux, start it from a terminal.
+  `SHA256SUMS`, in the release, lists each file's SHA-256.
+- **The SIGO account is the page's key.** sigod gives the page the token that confirms only once SIGO
+  has taken the account typed there: sigod compares no password itself. The page holds the token in
+  memory, so a page opened again asks for the account again; SIGO checks it, and sigod goes on with the
+  session it has. Imports are prepared only while sigod is signed in. Signing out ends that token and
+  drops the prepared imports. A second start of sigod shows the first one's page and ends.
+- **An AI on the same computer needs no token from you.** sigod app leaves a note of its address and
+  reader's token in your configuration directory (`sigod/app.json`, which only you can read) and removes
+  it when it ends; a sigod that is killed leaves it, with a token that opens nothing any more. `sigod
+  mcp`, with no token and no address, reads that note before each request, and sends the token only to
+  a sigod that proves it holds it. The page shows the lines to paste into Claude Desktop and Claude
+  Code. Start sigod before the AI client; if you start sigod again later, the client goes on working.
+- **It listens on the loopback address, and refuses any other:** on port 8080, or on a free port when
+  another program holds that one. It answers only what is addressed to this computer. A page of another
+  site can change nothing through it and is given none of its answers: sigod refuses what such a page
+  writes, and the browser keeps back what it reads. That page can still find out that a sigod is
+  running. An MCP client that runs inside a browser page is refused as well: use `sigod mcp`. To serve
+  a team, run `sigod serve`.
+- **What it does not guard against.** An AI that has only sigod's tools cannot confirm an import. A
+  program that runs commands under your account can read the note, and with it whatever the reader's
+  token reads, but finds the token that confirms in no file, address or command line. Any program on
+  this computer can have sigod ask SIGO about an account, one at a time, as it can ask SIGO itself;
+  while it does, a person waits to sign in. A program that can watch your keyboard or your screen,
+  read your browser's memory or put a false page in sigod's place can do what you can do: run sigod
+  app only next to software you trust.
+
+To try it without a SIGO account, run `sigod fake`, then `sigod app -sigo http://127.0.0.1:8081`, and
+sign in as `demo` with the password `demo`.
+
+### Run it as a service
 
 ```sh
 go install github.com/opengovpt/sigo/sigod@latest
@@ -76,13 +126,12 @@ export SIGOD_APPROVER_TOKEN=$(openssl rand -hex 24) # for the person who confirm
 sigod serve                                         # listens on 127.0.0.1:8080
 ```
 
-sigod reads these four variables and removes them from its environment. Keep them in a secret manager,
-and run sigod with something like `sops exec-env` or your service manager's credentials. It listens
-on the loopback address. Put TLS in front of it before you open it to a network.
+sigod reads these four variables when it starts. Keep them in a secret manager, and run sigod with
+something like `sops exec-env` or your service manager's credentials. It listens on the loopback
+address. Put TLS in front of it before you open it to a network.
 
-To try it without a SIGO account, run `sigod fake`. It starts a pretend SIGO on 127.0.0.1:8081 with
-made-up rows. Then run `sigod serve -sigo http://127.0.0.1:8081` with the user `demo` and the
-password `demo`.
+`sigod fake` starts a pretend SIGO on 127.0.0.1:8081 with made-up rows. To try the service against
+it, run `sigod serve -sigo http://127.0.0.1:8081` with the user `demo` and the password `demo`.
 
 ### Postman and other clients
 
@@ -125,7 +174,8 @@ AIs the reader's token. There are four ways in:
 - **MCP over stdio**, for clients that only start their tools as programs, such as Claude Desktop's
   configuration file. `sigod mcp` offers a running sigod's tools on stdin and stdout. It takes the
   reader's token from `SIGOD_TOKEN`, needs no SIGO account, and sends the token only over https or on
-  this machine. Give the program's full path, as such clients may not search your `PATH`:
+  this machine. With `sigod app` on the same computer it needs neither the token nor the address.
+  Give the program's full path, as such clients may not search your `PATH`:
 
   ```json
   {"mcpServers": {"sigo": {"command": "/home/you/go/bin/sigod",
@@ -150,8 +200,8 @@ curl -H "Authorization: Bearer $SIGOD_TOKEN" -H 'Content-Type: application/json'
 
 If any row is wrong, the answer is `422` and lists each problem at `body.rows[i].field`, without the
 value. Otherwise the answer is `201` with a preview: its id, the number of rows, the file's address and
-SHA-256, and the address to confirm. A person looks at the file. To send it, they POST to the confirm
-address with the approver's token:
+SHA-256, and the address to confirm. A person looks at the file. `sigod app`'s page shows its rows and
+has the button. Without the page, they POST to the confirm address with the approver's token:
 
 ```sh
 curl -X POST -H "Authorization: Bearer $SIGOD_APPROVER_TOKEN" http://127.0.0.1:8080/v1/imports/<id>/confirm
@@ -188,10 +238,19 @@ and a script that sends a failure to Pushover.
   bytes have the SHA-256 of the confirmed preview's file: the guard checks them as they leave. sigod
   counts an import as sent only when SIGO shows the import screen again. Otherwise the preview says
   `failed`, and a person looks in SIGO.
+- **sigod app's page loads nothing from elsewhere and keeps nothing.** Its files come from the
+  program, under a content policy that allows no other source. It gets the approver's token only once
+  SIGO has taken the account typed there, holds it in memory, and writes every text it shows as text;
+  sigod tells the browser to keep none of what the page reads. sigod app answers only requests
+  addressed to this computer, and a page of another site can change nothing through it and is given
+  none of its answers. The SIGO account a person
+  types there goes to sigod on the same computer, and from there only to SIGO.
 - **Logs and errors hold no secret or personal data.** A log line has the method, path, status and
-  duration of each API call, never its query or body. An error names the field, never its value. Tests
+  duration of each API call, never its query or body. sigod app leaves out the two questions its page
+  asks every few seconds, when they are answered. An error names the field, never its value. Tests
   check both, over HTTP and over MCP.
-- **Every safeguard has a test that fails without it.**
+- **The write guard, the tokens and sigod app's guards each have tests that fail without them.** The
+  page's own script has no test in the repository: it is walked through in a browser before a release.
 
 ## Limits
 
@@ -215,6 +274,12 @@ Ferramentas de código aberto, em Go, que dão ao SIGO a API que ele não tem.
   ferramentas MCP, para IAs, por HTTP ou stdio. Nenhuma IA confirma uma importação.
   As consultas respondem logo. Uma alteração devolve uma pré-visualização, e só segue quando uma pessoa
   a confirma, pela importação de Excel do próprio SIGO.
+- **No seu computador.** Descarregue o programa na página de
+  [versões](https://github.com/opengovpt/sigo/releases) e abra-o: `sigod` abre uma página no navegador,
+  só neste computador. Aí entra no SIGO com a conta da entidade, lê as linhas de cada importação
+  preparada e confirma-a. Só quem escreve a conta do SIGO na página pode confirmar. O programa não é
+  assinado, por isso o Windows e o macOS avisam antes de o abrir pela primeira vez.
+  Uma IA no mesmo computador liga-se com `sigod mcp`, sem copiar nenhum token.
 - **Proteções.** O `sigod` só carrega numa lista fixa de botões, envia cada formulário tal como o SIGO
   o mostrou, e não regista palavras-passe nem dados pessoais. Uma verificação noturna, só de leitura,
   avisa quando o SIGO muda.

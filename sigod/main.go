@@ -3,15 +3,18 @@
 // OpenAPI document generated from the code, and as MCP tools. Reads answer at once. A change answers with a
 // preview, and runs only when a person confirms it, through SIGO's own Excel import.
 //
+//	sigod app        on your own computer: serve the API, and open sigod's page in your browser, where you sign
+//	                 in to SIGO, read each prepared import and confirm it; sigod alone does the same
 //	sigod serve      serve the API (and MCP at /mcp)
 //	sigod openapi    print the OpenAPI document, for Postman or any client
 //	sigod check      sign in, read every screen sigod uses, and report what changed in SIGO
 //	sigod fake       serve a pretend SIGO on this machine, to try sigod without an account
 //	sigod mcp        offer a running sigod's MCP tools on stdin and stdout, for AIs that start tools as programs
 //
-// The SIGO account is read from SIGO_USER and SIGO_PASSWORD, and the API's two tokens from SIGOD_TOKEN (the
-// reader's, for programs and AIs) and SIGOD_APPROVER_TOKEN (a person's, to confirm imports); sigod removes
-// them from its environment at once.
+// sigod serve reads the SIGO account from SIGO_USER and SIGO_PASSWORD, and the API's two tokens from
+// SIGOD_TOKEN (the reader's, for programs and AIs) and SIGOD_APPROVER_TOKEN (a person's, to confirm imports);
+// sigod removes them from its environment at once. sigod app reads none: a person signs in on its page, and it
+// makes both tokens for the run.
 package main
 
 import (
@@ -37,14 +40,17 @@ import (
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: sigod serve | openapi | check | fake | mcp")
-		os.Exit(2)
+	// With no command, as when a person opens the program from their files, sigod runs as sigod app.
+	cmd, args := "app", []string(nil)
+	if len(os.Args) > 1 {
+		cmd, args = os.Args[1], os.Args[2:]
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := untilAskedToEnd(context.Background())
 	defer stop()
 	var err error
-	switch cmd, args := os.Args[1], os.Args[2:]; cmd {
+	switch cmd {
+	case "app":
+		err = runApp(ctx, log, args, os.Stderr)
 	case "serve":
 		err = serve(ctx, log, args)
 	case "openapi":
@@ -56,12 +62,23 @@ func main() {
 	case "mcp":
 		err = stdio(ctx, args)
 	default:
-		err = fmt.Errorf("unknown command %q", cmd)
+		err = fmt.Errorf("unknown command %q: sigod app | serve | openapi | check | fake | mcp", cmd)
 	}
 	if err != nil {
 		log.Error(err.Error())
 		os.Exit(1)
 	}
+}
+
+// untilAskedToEnd is a context that ends when sigod is asked to: by Ctrl-C, by its service manager, or by the
+// person closing its window, which sends SIGHUP. sigod then signs out of SIGO.
+func untilAskedToEnd(ctx context.Context) (context.Context, context.CancelFunc) {
+	asks := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// Started under nohup, sigod goes on when its terminal closes, as any program does.
+	if !signal.Ignored(syscall.SIGHUP) {
+		asks = append(asks, syscall.SIGHUP)
+	}
+	return signal.NotifyContext(ctx, asks...)
 }
 
 // account reads SIGO's user and password from the environment and removes them from it.

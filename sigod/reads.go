@@ -295,7 +295,11 @@ type found struct {
 
 // search runs a screen's search and returns, for each row, the cells of the named columns, in that order.
 func (s *service) search(ctx context.Context, screen string, filters map[string]string, columns ...string) (found, error) {
-	r, err := s.client.Search(ctx, screen, filters)
+	c, err := s.sigo()
+	if err != nil {
+		return found{}, err
+	}
+	r, err := c.Search(ctx, screen, filters)
 	if err != nil {
 		return found{}, err
 	}

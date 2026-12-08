@@ -31,6 +31,9 @@ const userAgent = "sigod (+https://github.com/opengovpt/sigo)"
 // ErrSignIn is the error when SIGO does not sign the account in.
 var ErrSignIn = errors.New("SIGO did not sign in")
 
+// ErrSignedOut is the error of a call that comes after SignOut.
+var ErrSignedOut = errors.New("sigod signed out of SIGO")
+
 // Screen is a screen sigod opens: the menu link that opens it, and the control that runs its search.
 type Screen struct{ Link, Search string }
 
@@ -54,9 +57,10 @@ type Client struct {
 	hc             *http.Client
 	log            *slog.Logger
 
-	mu    sync.Mutex
-	page  *Page // the screen SIGO shows now; nil before signing in
-	cutAt int   // how many actions SIGO showed when it last said it shows only some
+	mu     sync.Mutex
+	page   *Page // the screen SIGO shows now; nil before signing in
+	cutAt  int   // how many actions SIGO showed when it last said it shows only some
+	closed bool  // after SignOut: a call that waited for its turn does not sign in again
 }
 
 // Secure parses an address that a secret is sent to: it must be https, or http on this machine.
@@ -103,6 +107,16 @@ func New(base, user, password string, log *slog.Logger) (*Client, error) {
 	}
 	return c, nil
 }
+
+// SignIn signs in now, to learn at once whether SIGO takes the account. The other calls sign in when they need to.
+func (c *Client) SignIn(ctx context.Context) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.signIn(ctx)
+}
+
+// User is the SIGO user of the client's account.
+func (c *Client) User() string { return c.user }
 
 // Open shows a screen from SIGO's menu, signing in first, and again if SIGO's session has ended.
 func (c *Client) Open(ctx context.Context, screen string) (*Page, error) {
@@ -241,7 +255,11 @@ func (c *Client) Import(ctx context.Context, screen, filename string, data []byt
 		return Answer{}, err
 	}
 	if res.page == nil {
-		return Answer{File: res.file, FileName: res.name}, nil
+		name := res.name
+		if name == "" {
+			name = "resposta-do-sigo"
+		}
+		return Answer{File: res.file, FileName: name}, nil
 	}
 	c.page = res.page
 	if _, _, ok := res.page.Find(write); !ok {
@@ -278,10 +296,11 @@ func (c *Client) Template(ctx context.Context, screen string) ([]byte, error) {
 	return res.file, nil
 }
 
-// SignOut ends SIGO's session, when there is one.
+// SignOut ends SIGO's session, when there is one, and the client: a later call answers ErrSignedOut.
 func (c *Client) SignOut(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.closed = true
 	if c.page == nil || !c.page.SignedIn() {
 		return nil
 	}
@@ -323,6 +342,9 @@ func (c *Client) open(ctx context.Context, screen string) (*Page, error) {
 }
 
 func (c *Client) signIn(ctx context.Context) error {
+	if c.closed {
+		return ErrSignedOut
+	}
 	res, err := c.fetch(ctx, c.base.JoinPath("/").String())
 	if err != nil {
 		return err

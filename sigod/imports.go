@@ -8,7 +8,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"reflect"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -55,19 +58,21 @@ type previews struct {
 
 type preview struct {
 	Preview
-	file []byte
+	file  []byte
+	cols  []string // the rows as a table, for the person who confirms to read
+	cells [][]string
 }
 
 func newPreviews() *previews { return &previews{m: map[string]*preview{}, ttl: 24 * time.Hour} }
 
-func (ps *previews) add(kind string, rows int, file []byte) Preview {
+func (ps *previews) add(kind string, rows int, file []byte, cols []string, cells [][]string) Preview {
 	b := make([]byte, 16)
 	rand.Read(b)
 	id := hex.EncodeToString(b)
 	sum := sha256.Sum256(file)
 	p := &preview{Preview{ID: id, Kind: kind, Screen: kinds[kind].screen, Rows: rows,
 		File: "/v1/imports/" + id + "/file", SHA256: hex.EncodeToString(sum[:]), Status: "pending",
-		Expires: time.Now().Add(ps.ttl).UTC().Truncate(time.Second), Confirm: "/v1/imports/" + id + "/confirm"}, file}
+		Expires: time.Now().Add(ps.ttl).UTC().Truncate(time.Second), Confirm: "/v1/imports/" + id + "/confirm"}, file, cols, cells}
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	ps.sweep()
@@ -96,6 +101,48 @@ func (ps *previews) get(id string) (*preview, error) {
 	return &c, nil
 }
 
+// clear forgets every preview.
+func (ps *previews) clear() {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	clear(ps.m)
+}
+
+// list returns every preview, the newest first, without the files SIGO sent back: each is read with its preview.
+func (ps *previews) list() []Preview {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	ps.sweep()
+	out := make([]Preview, 0, len(ps.m))
+	for _, p := range ps.m {
+		v := p.Preview
+		if v.SIGO != nil {
+			a := *v.SIGO
+			a.File, v.SIGO = nil, &a
+		}
+		out = append(out, v)
+	}
+	slices.SortFunc(out, func(a, b Preview) int {
+		if c := b.Expires.Compare(a.Expires); c != 0 {
+			return c
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return out
+}
+
+// sending tells whether an import is on its way to SIGO.
+func (ps *previews) sending() bool {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	for _, p := range ps.m {
+		if p.Status == "sending" {
+			return true
+		}
+	}
+	return false
+}
+
 // take marks a pending preview as sending, so that it is sent once, and returns its file.
 func (ps *previews) take(id string) (*preview, error) {
 	ps.mu.Lock()
@@ -113,12 +160,12 @@ func (ps *previews) take(id string) (*preview, error) {
 	return &c, nil
 }
 
-// finish records SIGO's answer, and drops the file: sigod keeps no copy of what it sent.
+// finish records SIGO's answer, and drops the file and its rows: sigod keeps no copy of what it sent.
 func (ps *previews) finish(id string, a *web.Answer, err error) Preview {
 	ps.mu.Lock()
 	defer ps.mu.Unlock()
 	p := ps.m[id]
-	p.file, p.File = nil, ""
+	p.file, p.File, p.cols, p.cells = nil, "", nil, nil
 	if err != nil {
 		p.Status, p.Error = "failed", err.Error()
 	} else {
@@ -237,14 +284,14 @@ func (s *service) importOps() {
 		for i, r := range in.Body.Rows {
 			rows[i] = sigo.ImportModule(r)
 		}
-		return s.prepare("modules", len(rows), func(b *bytes.Buffer) error { return sigo.WriteModules(b, rows) })
+		return s.prepare("modules", in.Body.Rows, func(b *bytes.Buffer) error { return sigo.WriteModules(b, rows) })
 	})
 	add(s, op("courses", "courses"), true, func(ctx context.Context, in *coursesIn) (*previewOut, error) {
 		rows := make([]sigo.ImportCourse, len(in.Body.Rows))
 		for i, r := range in.Body.Rows {
 			rows[i] = sigo.ImportCourse(r)
 		}
-		return s.prepare("courses", len(rows), func(b *bytes.Buffer) error { return sigo.WriteCourses(b, rows) })
+		return s.prepare("courses", in.Body.Rows, func(b *bytes.Buffer) error { return sigo.WriteCourses(b, rows) })
 	})
 	add(s, op("actions", "training actions"), true, func(ctx context.Context, in *actionsImportIn) (*previewOut, error) {
 		rows := make([]sigo.ImportAction, len(in.Body.Rows))
@@ -252,7 +299,7 @@ func (s *service) importOps() {
 			rows[i] = sigo.ImportAction{Start: date(r.Start), End: date(r.End), Course: r.Course,
 				Regime: r.Regime, Plan: r.Plan, Funding: r.Funding, Venue: r.Venue, PostalCode: r.PostalCode, Street: r.Street, Locality: r.Locality}
 		}
-		return s.prepare("actions", len(rows), func(b *bytes.Buffer) error { return sigo.WriteActions(b, rows) })
+		return s.prepare("actions", in.Body.Rows, func(b *bytes.Buffer) error { return sigo.WriteActions(b, rows) })
 	})
 	add(s, op("trainees", "trainees"), true, func(ctx context.Context, in *traineesImportIn) (*previewOut, error) {
 		rows := make([]sigo.ImportTrainee, len(in.Body.Rows))
@@ -263,7 +310,7 @@ func (s *service) importOps() {
 				OtherNationality: r.OtherNationality, Origin: r.Origin, OtherOrigin: r.OtherOrigin, Birthplace: r.Birthplace, Phone: r.Phone,
 				Email: r.Email, GuardianSIGO: r.GuardianSIGO, GuardianSchooling: r.GuardianSchooling, PostalCode: r.PostalCode, Street: r.Street, Locality: r.Locality}
 		}
-		return s.prepare("trainees", len(rows), func(b *bytes.Buffer) error { return sigo.WriteTrainees(b, rows) })
+		return s.prepare("trainees", in.Body.Rows, func(b *bytes.Buffer) error { return sigo.WriteTrainees(b, rows) })
 	})
 	add(s, huma.Operation{OperationID: "get-import", Method: http.MethodGet, Path: "/v1/imports/{id}", Tags: tags,
 		Summary:     "Get a prepared import",
@@ -297,7 +344,7 @@ func (s *service) importOps() {
 			"and clicks Gravar, as a person would, once. It is the one way sigod changes SIGO, and it is not an MCP tool.",
 		Metadata: map[string]any{approve: true}},
 		false, func(ctx context.Context, in *idIn) (*previewOut, error) {
-			p, err := s.imports.take(in.ID)
+			c, p, err := s.begin(in.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -307,7 +354,7 @@ func (s *service) importOps() {
 			s.log.Info("sending an import a person confirmed", "kind", p.Kind, "rows", p.Rows, "sha256", p.SHA256)
 			var confirmed [sha256.Size]byte
 			hex.Decode(confirmed[:], []byte(p.SHA256))
-			a, err := s.client.Import(ctx, p.Screen, kinds[p.Kind].file, p.file, confirmed)
+			a, err := c.Import(ctx, p.Screen, kinds[p.Kind].file, p.file, confirmed)
 			var ans *web.Answer
 			if err == nil {
 				ans = &a
@@ -316,8 +363,13 @@ func (s *service) importOps() {
 		})
 }
 
-// prepare writes an import file and keeps it as a preview, or answers 422 naming every problem.
-func (s *service) prepare(kind string, rows int, write func(*bytes.Buffer) error) (*previewOut, error) {
+// prepare writes an import file and keeps it as a preview, with rows, the API's rows it came from, as a table;
+// or answers 422 naming every problem.
+func (s *service) prepare(kind string, rows any, write func(*bytes.Buffer) error) (*previewOut, error) {
+	// An import belongs to the session it is prepared in, and waits for that session's person.
+	if _, err := s.sigo(); err != nil {
+		return nil, err
+	}
 	var b bytes.Buffer
 	err := write(&b)
 	var problems sigo.Problems
@@ -331,7 +383,51 @@ func (s *service) prepare(kind string, rows int, write func(*bytes.Buffer) error
 	if err != nil {
 		return nil, err
 	}
-	return &previewOut{s.imports.add(kind, rows, b.Bytes())}, nil
+	cols, cells := tabulate(rows)
+	return &previewOut{s.imports.add(kind, len(cells), b.Bytes(), cols, cells)}, nil
+}
+
+// tabulate writes rows, a slice of the API's import rows, as a table a person can read: a column for each
+// field some row fills, named as the API names it.
+func tabulate(rows any) (cols []string, cells [][]string) {
+	v := reflect.ValueOf(rows)
+	t := v.Type().Elem()
+	all := make([][]string, v.Len())
+	used := make([]bool, t.NumField())
+	for i := range all {
+		all[i] = make([]string, t.NumField())
+		for j := range all[i] {
+			var c string
+			switch f := v.Index(i).Field(j); f.Kind() {
+			case reflect.Bool:
+				c = strconv.FormatBool(f.Bool())
+			case reflect.Int:
+				c = strconv.FormatInt(f.Int(), 10)
+			case reflect.Slice:
+				c = strings.Join(f.Interface().([]string), ", ")
+			default:
+				c = f.String()
+			}
+			all[i][j] = c
+			used[j] = used[j] || c != ""
+		}
+	}
+	for j, u := range used {
+		if u {
+			name, _, _ := strings.Cut(t.Field(j).Tag.Get("json"), ",")
+			cols = append(cols, name)
+		}
+	}
+	cells = make([][]string, len(all))
+	for i, row := range all {
+		cells[i] = make([]string, 0, len(cols))
+		for j, u := range used {
+			if u {
+				cells[i] = append(cells[i], row[j])
+			}
+		}
+	}
+	return cols, cells
 }
 
 // date reads a day of the API: huma has checked that it is one, written 2006-01-02. An empty one is the zero time.

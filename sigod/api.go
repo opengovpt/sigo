@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -62,12 +63,68 @@ func init() {
 // this code and, unless it changes SIGO, an MCP tool with the same input. Two tokens open it: the reader's
 // reads and prepares imports; the approver's, a person's, also confirms them. MCP takes only the reader's.
 type service struct {
-	client           *web.Client
-	imports          *previews
-	reader, approver string
-	api              huma.API
-	mcp              *mcp.Server
-	log              *slog.Logger
+	mu       sync.RWMutex
+	client   *web.Client // nil in sigod app until a person signs in on its page
+	approver string      // in sigod app, a new one after each sign-out
+	imports  *previews
+	reader   string
+	mux      *http.ServeMux
+	unlogged func(*http.Request) bool // sigod app: what its page asks every few seconds, when it works
+	api      huma.API
+	mcp      *mcp.Server
+	log      *slog.Logger
+}
+
+// person is the approver's token.
+func (s *service) person() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.approver
+}
+
+// sigo is the session in SIGO, when there is one.
+func (s *service) sigo() (*web.Client, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.client == nil {
+		return nil, huma.Error409Conflict("sigod is not signed in to SIGO yet: a person signs in on sigod's page")
+	}
+	return s.client, nil
+}
+
+func (s *service) setClient(c *web.Client) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.client = c
+}
+
+// begin marks a pending preview as sending and returns the session that will send it.
+func (s *service) begin(id string) (*web.Client, *preview, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.client == nil {
+		return nil, nil, huma.Error409Conflict("sigod is not signed in to SIGO yet: a person signs in on sigod's page")
+	}
+	p, err := s.imports.take(id)
+	return s.client, p, err
+}
+
+// endSession forgets the session and returns it, to sign out of SIGO; nil when there was none. It refuses
+// while an import is on its way. What belonged to the session ends with it: the approver's token, which went
+// to the person who signed in, and the prepared imports, which the next account's person did not ask for.
+func (s *service) endSession() (*web.Client, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client == nil {
+		return nil, nil
+	}
+	if s.imports.sending() {
+		return nil, huma.Error409Conflict("an import is on its way to SIGO: wait for its end")
+	}
+	c := s.client
+	s.client, s.approver = nil, secret()
+	s.imports.clear()
+	return c, nil
 }
 
 func newService(client *web.Client, reader, approver string, log *slog.Logger) (*service, http.Handler) {
@@ -82,7 +139,7 @@ func newService(client *web.Client, reader, approver string, log *slog.Logger) (
 	}
 	config.Security = []map[string][]string{{"bearer": {}}}
 	s := &service{client: client, imports: newPreviews(), reader: reader, approver: approver, log: log,
-		api: humago.New(mux, config), mcp: mcp.NewServer(&mcp.Implementation{Name: "sigod", Version: version()}, &mcp.ServerOptions{Instructions: instructions})}
+		mux: mux, api: humago.New(mux, config), mcp: mcp.NewServer(&mcp.Implementation{Name: "sigod", Version: version()}, &mcp.ServerOptions{Instructions: instructions})}
 	s.api.UseMiddleware(s.authorize)
 	s.reads()
 	s.importOps()
@@ -110,12 +167,12 @@ func (s *service) authorize(ctx huma.Context, next func(huma.Context)) {
 	t := bearer(ctx.Header("Authorization"))
 	needs, _ := ctx.Operation().Metadata[approve].(bool)
 	switch {
-	case same(t, s.approver):
+	case same(t, s.person()):
 		next(ctx)
 	case same(t, s.reader) && !needs:
 		next(ctx)
 	case same(t, s.reader):
-		huma.WriteErr(s.api, ctx, http.StatusForbidden, "only a person with the approver's token confirms an import")
+		huma.WriteErr(s.api, ctx, http.StatusForbidden, "this takes the approver's token, a person's: the reader's does not confirm an import")
 	default:
 		ctx.SetHeader("WWW-Authenticate", "Bearer")
 		huma.WriteErr(s.api, ctx, http.StatusUnauthorized, "a token is needed")
@@ -129,7 +186,7 @@ func (s *service) mcpOnly(h http.Handler) http.Handler {
 		case same(t, s.reader):
 			r.Body = http.MaxBytesReader(w, r.Body, maxBody+64<<10)
 			h.ServeHTTP(w, r)
-		case same(t, s.approver):
+		case same(t, s.person()):
 			http.Error(w, "MCP takes the reader's token: the approver's is a person's, to confirm imports", http.StatusForbidden)
 		default:
 			w.Header().Set("WWW-Authenticate", "Bearer")
@@ -152,6 +209,9 @@ func (s *service) logRequests(h http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusWriter{w, http.StatusOK}
 		h.ServeHTTP(sw, r)
+		if s.unlogged != nil && sw.status < 400 && s.unlogged(r) {
+			return
+		}
 		s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "ms", time.Since(start).Milliseconds())
 	})
 }
@@ -244,6 +304,9 @@ func (s *service) httpError(err error) error {
 	if errors.Is(err, web.ErrRefused) {
 		s.log.Error("sigod refused its own request", "err", err.Error())
 		return huma.Error500InternalServerError("sigod refused to send a request to SIGO; this is a bug")
+	}
+	if errors.Is(err, web.ErrSignedOut) {
+		return huma.Error409Conflict("sigod signed out of SIGO: a person signs in on sigod's page")
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return huma.Error504GatewayTimeout("SIGO did not answer in time")

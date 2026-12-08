@@ -67,6 +67,8 @@ type Import struct {
 // SIGO is the pretend SIGO. Its zero value is not usable: call New.
 type SIGO struct {
 	user, password string
+	// More are other accounts SIGO takes, each user's password.
+	More map[string]string
 	// Rows are, per screen, the rows its search shows: a cell per column of its table.
 	Rows map[string][][]string
 
@@ -201,7 +203,8 @@ func (s *SIGO) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.clicks = append(s.clicks, click)
 	if screen == "Login" {
-		if control == "form1:ihEntrar" && values.Get("form1:tfUtilizador") == s.user && values.Get("form1:pfSenha") == s.password {
+		user, password := values.Get("form1:tfUtilizador"), values.Get("form1:pfSenha")
+		if more, ok := s.More[user]; control == "form1:ihEntrar" && ((user == s.user && password == s.password) || (ok && password == more)) {
 			s.sessions[key] = &session{}
 			http.Redirect(w, r, "/areareservada/faces/Inicio.jsp", http.StatusFound)
 			return

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>sigod</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <h1>sigod</h1>
+  <p id="account" hidden>
+    <span id="who"></span>
+    <button type="button" id="signout" class="quiet">Sair do SIGO</button>
+  </p>
+</header>
+
+<main>
+  <p id="offline" class="notice bad" role="alert" hidden>O sigod não responde. Se o terminou, abra-o de novo.</p>
+
+  <section id="ended" hidden>
+    <h2>O sigod está a terminar</h2>
+    <p>Sai do SIGO e deixa de correr. Pode fechar esta página.</p>
+  </section>
+
+  <section id="signin" hidden>
+    <h2>Entrar no SIGO</h2>
+    <p id="test" class="notice" hidden></p>
+    <p id="again" class="notice" hidden>O sigod já está ligado ao SIGO. Para usar esta página, escreva de novo
+    os dados dessa conta.</p>
+    <form id="form" autocomplete="off">
+      <label for="user">Utilizador</label>
+      <input id="user" name="user" autocomplete="off" required maxlength="200">
+      <label for="password">Senha</label>
+      <input id="password" name="password" type="password" autocomplete="off" required maxlength="200">
+      <button type="submit" id="enter">Entrar no SIGO</button>
+      <p id="signinerror" class="notice bad" role="alert" hidden></p>
+    </form>
+    <p class="small">São os dados da conta da entidade no SIGO. O sigod guarda-os só na memória, neste
+    computador, enquanto estiver aberto, para voltar a entrar quando a sessão do SIGO acaba. Não os escreve
+    em nenhum ficheiro nem registo. Se o navegador propuser guardar a senha, recuse: este endereço é do seu
+    computador, não do SIGO.</p>
+  </section>
+
+  <section id="work" hidden>
+    <h2>À espera de confirmação</h2>
+    <p id="none">Nenhuma importação à espera. Quando a sua IA, ou um programa, preparar uma, aparece aqui
+    para a ler e confirmar. Nada chega ao SIGO sem a sua confirmação.</p>
+    <div id="pending"></div>
+
+    <h2 id="donetitle" hidden>Enviadas</h2>
+    <div id="done"></div>
+
+    <details id="ai">
+      <summary>Ligar uma IA neste computador</summary>
+      <p>Uma IA neste computador pode consultar o SIGO e preparar importações por si. Nunca as confirma:
+      isso faz-se nesta página, por uma pessoa.</p>
+      <p>No <strong>Claude Desktop</strong>, em Definições, Programador, Editar configuração, junte:</p>
+      <div class="code"><pre id="desktop"></pre><button type="button" class="quiet" data-copy="desktop">Copiar</button></div>
+      <p>No <strong>Claude Code</strong>:</p>
+      <div class="code"><pre id="code"></pre><button type="button" class="quiet" data-copy="code">Copiar</button></div>
+      <p>Noutro cliente MCP que arranque programas, o comando é o caminho acima e o argumento é
+      <code>mcp</code>. O sigod tem de estar aberto antes de a IA se ligar.</p>
+      <p class="small">A IA de um fornecedor vê o que as ferramentas devolvem, incluindo nomes e números de
+      formandos. Antes de a ligar, confirme que as regras de proteção de dados da entidade o permitem.</p>
+    </details>
+  </section>
+</main>
+
+<footer>
+  <span id="version"></span>
+  <span>Projeto independente, sem ligação ao operador do SIGO.</span>
+  <button type="button" id="quit" class="quiet" hidden>Terminar o sigod</button>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

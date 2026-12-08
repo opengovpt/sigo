@@ -111,7 +111,7 @@ func mcpSession(t *testing.T, api string) *mcp.ClientSession {
 	t.Helper()
 	c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil)
 	cs, err := c.Connect(context.Background(), &mcp.StreamableClientTransport{Endpoint: api + "/mcp",
-		HTTPClient: &http.Client{Transport: withBearer{reader}}}, nil)
+		HTTPClient: &http.Client{Transport: toSigod{at(api+"/mcp", reader)}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestTheStdioRelayOffersTheSameTools(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	serverSide, clientSide := mcp.NewInMemoryTransports()
-	go relay(ctx, api+"/mcp", reader, serverSide)
+	go relay(ctx, at(api+"/mcp", reader), serverSide)
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(ctx, clientSide, nil)
 	if err != nil {
 		t.Fatal(err)
